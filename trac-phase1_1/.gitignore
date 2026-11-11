@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+test
+
+# Speech model (large download, fetch it with scripts/download_model.py)
+models/*
+!models/.gitkeep
+
+# Evaluation output (machine/session specific)
+logs/*
+!logs/.gitkeep

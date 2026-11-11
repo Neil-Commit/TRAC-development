@@ -1,0 +1,19 @@
+simulation_only: true          
+banner: "Simulation only \u2014 no IR sensor data connected."  
+
+compartments:
+  ENGINE:
+    label: "Engine Service"
+    category: "Engine Tools"
+    present: 7
+    total: 10
+  CHASSIS:
+    label: "Chassis Service"
+    category: "Chassis Tools"
+    present: 8
+    total: 10
+  ELECTRICAL:
+    label: "Electrical Service"
+    category: "Electrical Tools"
+    present: 10
+    total: 10

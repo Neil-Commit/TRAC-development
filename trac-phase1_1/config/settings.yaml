@@ -1,0 +1,33 @@
+# TRAC Phase 1.1 settings
+
+audio:
+  device: null          
+  sample_rate: 16000    
+  block_ms: 100        
+
+model:
+  path: models/vosk-model-small-en-us-0.15
+
+wake:
+  phrases: [trac, track] #the phrase
+  use_partial_results: true   
+  debounce_ms: 800            
+  cooldown_ms: 1500           
+  preroll_ms: 500           
+
+command:
+  timeout_s: 4.0             
+  use_grammar: true         
+
+evaluation:
+  target_accuracy_percent: 90       
+  trial_wake_window_s: 8            
+  false_wake_conditions:           
+    - silence
+    - ordinary conversation
+    - recorded workshop noise
+    - other
+
+logging:
+  directory: logs                  
+  save_debug_audio: false           
