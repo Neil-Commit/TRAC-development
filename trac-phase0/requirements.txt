@@ -1,0 +1,5 @@
+# Some dependencies for the TRAC Phase 0
+opencv-python>=4.7.0   # need ng ArucoDetector API >= 4.7
+numpy>=1.23
+PyYAML>=6.0
+Pillow>=9.0            # writes the printable tag

@@ -1,0 +1,42 @@
+#================================================================================
+#TRAC Phase 0 configuration.
+# All of da values below are PROTOTYPE SETTINGS
+#================================================================================
+
+#================================================================================
+camera:
+  index: 0                 
+  width: 1280              # camera resolution - need match sa calibration
+  height: 720
+  disable_autofocus: true  # depends sa camera pero disable nontheless
+#================================================================================
+tag:                       # I fixed to DICT_APRILTAG_36h11 (IDs 0-586)
+  assigned_id: 0           # can affect navigation
+  size_mm: 100.0           # measure with a ruler!! will not work pag mali
+#================================================================================
+calibration:               # chessboard calibration
+  file: calibration/camera_calibration.json
+  max_rms_error_px: 1.5    
+  chessboard_cols: 8       
+  chessboard_rows: 5       
+  square_size_mm: 30.0     
+  min_captures: 15
+#================================================================================
+pose:
+  min_distance_m: 0.10     # planar distances
+  max_distance_m: 6.00
+  max_reprojection_error_px: 3.0
+#================================================================================
+navigation:
+  desired_distance_m: 1.00        
+  min_safe_distance_m: 0.50       
+  angle_deadband_deg: 8.0         
+  angle_hysteresis_deg: 3.0       
+  distance_hysteresis_m: 0.10     
+  smoothing_alpha: 0.4            
+  required_valid_frames: 5        
+  max_linear_mps: 0.50            
+  max_angular_rps: 1.00           
+  linear_gain: 0.80               
+  angular_gain: 1.50              
+  max_forward_angle_deg: 60.0     
