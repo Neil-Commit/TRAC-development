@@ -1,4 +1,6 @@
-# TRAC Phase 0: AprilTag tracking and navigation-decision
+# TRAC Phase 0.1: AprilTag tracking and navigation-decision + Now with skeletal pose tracking support
+
+> **Outdated README will update at a later time.**
 
 Phase0 for the thesis prototype TRAC, a person-followign robotic tool carrier. This will run
 on a computer (not exclusive to raspberry pi) with a camera, detect the AprilTag, estimate location of user,
@@ -33,4 +35,4 @@ Use the regular `opencv-python` package, not `-headless`, because the app opens 
 
 ## Future integration points
 
-- Phase 1 - Mic Commands
+- Phase 1 - Mic Commands (done pending integration on phase 3)

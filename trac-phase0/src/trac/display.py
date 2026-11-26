@@ -4,8 +4,11 @@ from typing import List, Optional, Tuple
 import cv2
 import numpy as np
 from .config import AppConfig
+from .human_pose import SKELETON, PersonPose
 from .navigation import STOP_STATES, NavState
+from .perf import PerfSnapshot
 from .pipeline import FrameResult
+from .target_memory import TargetObservation, TargetStatus
 
 Color = Tuple[int, int, int]
 GREEN: Color = (80, 210, 80)
@@ -77,7 +80,118 @@ def draw_centerline(img: np.ndarray, result: FrameResult) -> None:
         cv2.line(img, (x, y), (x, min(y + 10, h)), CYAN, 1, cv2.LINE_AA)
 
 
-def draw_hud(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None:
+# ============================================================== Phase 0.1: people and target status
+def target_label(t: TargetObservation) -> str:
+    """Short status wording. Deliberately says nothing about who the person IS: only what the tag established."""
+    if t.status == TargetStatus.TAG_VERIFIED:
+        return "TAG VERIFIED"
+    if t.status == TargetStatus.PERSON_PREDICTED:
+        conf = "" if t.confidence is None else f" {t.confidence * 100:.0f}%"
+        since = "" if t.since_verified_s is None else f" {t.since_verified_s:.1f}s"
+        return f"PERSON PREDICTED{since}{conf}"
+    if t.status == TargetStatus.TARGET_LOST:
+        return "AMBIGUOUS - TARGET LOST" if t.ambiguous else "TARGET LOST"
+    if t.status == TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN:
+        return "AMBIGUOUS" if t.ambiguous else "PERSON UNCERTAIN"
+    if t.status == TargetStatus.POSE_INVALID:
+        return "TAG POSE INVALID"
+    return "UNCALIBRATED"
+
+
+def target_color(t: TargetObservation) -> Color:
+    if t.ambiguous:
+        return RED          # ambiguity always stops, so it is shown like any other stop
+    return {TargetStatus.TAG_VERIFIED: GREEN, TargetStatus.PERSON_PREDICTED: ORANGE,
+            TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN: YELLOW}.get(t.status, RED)
+
+
+def _dashed_rect(img: np.ndarray, box: Tuple[float, float, float, float], color: Color, thickness: int = 2,
+                 dash: int = 10) -> None:
+    x0, y0, x1, y1 = (int(v) for v in box)
+    for (ax, ay), (bx, by) in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        length = max(1, int(math.hypot(bx - ax, by - ay)))
+        for i in range(0, length, dash * 2):
+            e = min(i + dash, length)
+            cv2.line(img, (int(ax + (bx - ax) * i / length), int(ay + (by - ay) * i / length)),
+                     (int(ax + (bx - ax) * e / length), int(ay + (by - ay) * e / length)), color, thickness, cv2.LINE_AA)
+
+
+def _draw_skeleton(img: np.ndarray, person: PersonPose, color: Color, min_vis: float, thickness: int = 1) -> None:
+    for a, b in SKELETON:
+        la, lb = person.visible(a, min_vis), person.visible(b, min_vis)
+        if la is not None and lb is not None:
+            cv2.line(img, (int(la.x), int(la.y)), (int(lb.x), int(lb.y)), color, thickness, cv2.LINE_AA)
+    for lm in person.landmarks.values():
+        if lm.visibility >= min_vis:
+            cv2.circle(img, (int(lm.x), int(lm.y)), 2, color, -1, cv2.LINE_AA)
+
+
+def draw_people(img: np.ndarray, result: FrameResult, cfg: AppConfig, diagnostics: bool = True) -> None:
+    """Pose outlines. Verified person: solid green. Predicted: dashed orange. Last-known: faint dashed."""
+    t = result.target
+    if t is None:
+        return
+    vis = cfg.human_pose.min_landmark_visibility
+    scale = max(0.5, img.shape[1] / 1280 * 0.7)
+    if diagnostics:
+        for person in t.people:
+            _draw_skeleton(img, person, (140, 140, 140), vis)
+    if t.ambiguous:
+        for person in t.people:                       # which people could be the tag wearer is unclear
+            box = person.bbox(vis)
+            if box is not None:
+                _dashed_rect(img, box, RED, 2)
+        return
+    label_color = target_color(t)
+    if t.person is not None:
+        box = t.person.bbox(vis)
+        if box is None:
+            return
+        _draw_skeleton(img, t.person, label_color, vis, 2)
+        if t.person_is_predicted:
+            _dashed_rect(img, box, ORANGE, 3)
+            text = f"PERSON PREDICTED (tag hidden {t.since_verified_s or 0:.1f}s)"
+        else:
+            cv2.rectangle(img, (int(box[0]), int(box[1])), (int(box[2]), int(box[3])), GREEN, 3, cv2.LINE_AA)
+            text = f"PERSON ASSOCIATED WITH TAG {cfg.tag.assigned_id}"
+        _text(img, text, (int(box[0]), max(int(box[1]) - 10, 18)), scale * 0.75, label_color, 2)
+    elif t.person_is_predicted and t.anchor_bbox is not None:
+        _dashed_rect(img, t.anchor_bbox, (110, 130, 150), 1, dash=6)
+        _text(img, "LAST KNOWN POSITION (person not matched)", (int(t.anchor_bbox[0]), max(int(t.anchor_bbox[1]) - 10, 18)),
+              scale * 0.7, (150, 170, 190), 1)
+
+
+def pose_hud_lines(result: FrameResult, cfg: AppConfig, perf: Optional[PerfSnapshot], pose_note: str,
+                   diagnostics: bool) -> List[Tuple[str, Color]]:
+    t = result.target
+    if t is None:
+        if pose_note:
+            return [(f"POSE TRACKING UNAVAILABLE: {pose_note}", ORANGE), ("Running tag-only Phase 0", ORANGE)]
+        return [("POSE TRACKING: OFF (tag-only Phase 0)", GRAY)]
+    lines: List[Tuple[str, Color]] = []
+    head = f"POSE TRACKING ON | people {t.num_people}"
+    if perf is not None:
+        head += f" | pose {perf.pose_inference_ms:.0f} ms | cam {perf.camera_fps:.0f} / proc {perf.processing_fps:.0f} FPS"
+    lines.append((head, WHITE))
+    lines.append((f"TARGET: {target_label(t)}", target_color(t)))
+    if t.status != TargetStatus.TAG_VERIFIED:
+        ago = "never verified" if t.since_verified_s is None else f"{t.since_verified_s:.1f} s ago"
+        lines.append((f"Last tag verification: {ago}", GRAY))
+    reason = t.reason if len(t.reason) <= 96 else t.reason[:93] + "..."
+    lines.append((f"TARGET REASON: {reason}", WHITE))
+    if t.person_changed:
+        lines.append(("Tag reacquired on a different person than predicted", YELLOW))
+    if t.status != TargetStatus.TAG_VERIFIED or result.decision.command.is_zero:
+        if t.status != TargetStatus.TAG_VERIFIED:
+            lines.append(("ZERO VELOCITY: assigned tag not verified (prediction never moves the robot)", RED))
+    if diagnostics and perf is not None:
+        lines.append((f"pose results: {perf.pose_completed} done, {perf.pose_dropped_busy} dropped (busy), "
+                      f"{perf.pose_stale_frames} stale frames", GRAY))
+    return lines
+
+
+def draw_hud(img: np.ndarray, result: FrameResult, cfg: AppConfig, perf: Optional[PerfSnapshot] = None,
+             pose_note: str = "", diagnostics: bool = True) -> None:
     h, w = img.shape[:2]
     scale = max(0.5, w / 1280 * 0.62)
     line_h = int(30 * scale / 0.62 * 0.62) + 6
@@ -109,6 +223,7 @@ def draw_hud(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None:
     lines.append((f"STATE: {d.state.value}", state_color(d.state)))
     lines.append((f"REASON: {d.reason}", WHITE))
     lines.append((f"SIM CMD  linear {d.command.linear_mps:.2f} m/s   angular {d.command.angular_rps:+.2f} rad/s", WHITE))
+    lines.extend(pose_hud_lines(result, cfg, perf, pose_note, diagnostics))
     lines.append(("SIMULATION ONLY - no hardware output", GRAY))
 
     pad = 10
@@ -131,6 +246,10 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
     _blend_rect(img, (x0, y0), (x0 + size, y0 + size), (25, 25, 25), 0.75)
     cv2.rectangle(img, (x0, y0), (x0 + size, y0 + size), GRAY, 1)
     _text(img, "NAVIGATION DECISION", (x0 + 8, y0 + 20), 0.5, WHITE, 1)
+    if result.target is not None:      # Phase 0.1: what the tag has (or has not) verified
+        label = f"TARGET: {target_label(result.target)}"
+        tw = cv2.getTextSize(label, FONT, 0.38, 1)[0][0]
+        _text(img, label, (x0 + size - tw - 8, y0 + 38), 0.38, target_color(result.target), 1)
 
     nav = cfg.navigation
     d = result.decision
@@ -177,7 +296,7 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
         _text(img, "STOP", (robot[0] + 26, robot[1] + 6), 0.55, RED, 2)
     elif cmd.linear_mps > 0:
         length = 18 + 0.3 * size * cmd.linear_mps / nav.max_linear_mps
-        theta = 0.6 * cmd.angular_rps / nav.max_angular_rps  # visual steer angle; + = left
+        theta = 0.6 * cmd.angular_rps / nav.max_angular_rps  # visual steer angle; + = lft
         start = (robot[0], robot[1] - 12)
         tip = (int(start[0] - math.sin(theta) * length), int(start[1] - math.cos(theta) * length))
         cv2.arrowedLine(img, start, tip, color, 3, cv2.LINE_AA, tipLength=0.3)
@@ -206,13 +325,17 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
 
 
 #=====================================================================  entry point
-def render(frame: np.ndarray, result: FrameResult, cfg: AppConfig, show_hud: bool = True) -> np.ndarray:
-    """Return an annotated copy of the frame."""
+def render(frame: np.ndarray, result: FrameResult, cfg: AppConfig, show_hud: bool = True,
+           perf: Optional[PerfSnapshot] = None, pose_note: str = "",
+           diagnostics: Optional[bool] = None) -> np.ndarray:
+    """Return an annotated copy of the frame. The Phase 0.1 arguments are optional and default to Phase 0 output."""
     img = frame.copy()
+    show_diag = cfg.human_pose.show_diagnostics if diagnostics is None else diagnostics
     draw_centerline(img, result)
+    draw_people(img, result, cfg, show_diag)
     draw_tags(img, result, cfg.tag.assigned_id)
     if show_hud:
-        draw_hud(img, result, cfg)
+        draw_hud(img, result, cfg, perf=perf, pose_note=pose_note, diagnostics=show_diag)
         draw_nav_panel(img, result, cfg)
     return img
 

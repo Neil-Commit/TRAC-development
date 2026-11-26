@@ -1,0 +1,7 @@
+# Phase 0.1 + use this INSTEAD of requirements.txt, in a fresh virtual environment.
+
+opencv-contrib-python>=4.7.0
+numpy>=1.23
+PyYAML>=6.0
+Pillow>=9.0
+mediapipe>=1.2       # 1.x ships py3-none wheels (any Python 3) for Windows x64 and Linux aarch64/x86_64

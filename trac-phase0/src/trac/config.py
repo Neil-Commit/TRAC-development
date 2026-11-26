@@ -160,15 +160,65 @@ class NavigationConfig:
 
 
 @dataclass(frozen=True)
+class HumanPoseConfig:
+    """Phase 0.1 human-pose tracking"""
+
+    enabled: bool = False
+    backend: str = "mediapipe"
+    model_path: str = "models/pose_landmarker_lite.task"   # relative to the project root; never committed
+    max_people: int = 4
+    min_pose_confidence: float = 0.5        
+    min_landmark_visibility: float = 0.5    
+    tag_mount: str = "torso"                # torso | belt | chest
+    association_margin: float = 0.35        
+    max_prediction_s: float = 2.0           
+    max_target_speed: float = 1.5           
+    reacquire_gap_cap_s: float = 0.5        
+    inference_interval_s: float = 0.10      
+    inference_max_side_px: int = 0          
+    threaded: bool = True                   
+    max_pose_age_s: float = 0.5             
+    time_sync_tolerance_s: float = 0.15     
+    stop_on_uncertain_person: bool = True  
+    show_diagnostics: bool = True          
+
+    @property
+    def model_file(self) -> Path:
+        p = Path(self.model_path)
+        return p if p.is_absolute() else PROJECT_ROOT / p
+
+    def validate(self) -> None:
+        _check_types(self, "human_pose")
+        _require(self.backend in ("mediapipe",), "human_pose.backend must be 'mediapipe'")
+        _require(bool(self.model_path.strip()), "human_pose.model_path must not be empty")
+        _require(1 <= self.max_people <= 10, "human_pose.max_people must be 1..10")
+        _require(0 < self.min_pose_confidence <= 1, "human_pose.min_pose_confidence must be in (0, 1]")
+        _require(0 < self.min_landmark_visibility <= 1, "human_pose.min_landmark_visibility must be in (0, 1]")
+        _require(self.tag_mount in ("torso", "belt", "chest"), "human_pose.tag_mount must be torso, belt or chest")
+        _require(0 <= self.association_margin <= 2, "human_pose.association_margin must be in [0, 2]")
+        _require(0 < self.max_prediction_s <= 30, "human_pose.max_prediction_s must be in (0, 30]")
+        _require(0 < self.max_target_speed <= 10, "human_pose.max_target_speed must be in (0, 10]")
+        _require(0 < self.reacquire_gap_cap_s <= 5, "human_pose.reacquire_gap_cap_s must be in (0, 5]")
+        _require(0 <= self.inference_interval_s <= 5, "human_pose.inference_interval_s must be in [0, 5]")
+        _require(self.inference_max_side_px == 0 or 128 <= self.inference_max_side_px <= 4096,
+                 "human_pose.inference_max_side_px must be 0 or 128..4096")
+        _require(0 < self.max_pose_age_s <= 10, "human_pose.max_pose_age_s must be in (0, 10]")
+        _require(0 < self.time_sync_tolerance_s <= 2, "human_pose.time_sync_tolerance_s must be in (0, 2]")
+        _require(self.max_pose_age_s >= self.inference_interval_s,
+                 "human_pose.max_pose_age_s must be at least inference_interval_s")
+
+
+@dataclass(frozen=True)
 class AppConfig:
     camera: CameraConfig = field(default_factory=CameraConfig)
     tag: TagConfig = field(default_factory=TagConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     pose: PoseConfig = field(default_factory=PoseConfig)
     navigation: NavigationConfig = field(default_factory=NavigationConfig)
+    human_pose: HumanPoseConfig = field(default_factory=HumanPoseConfig)
 
     def validate(self) -> None:
-        for section in (self.camera, self.tag, self.calibration, self.pose, self.navigation):
+        for section in (self.camera, self.tag, self.calibration, self.pose, self.navigation, self.human_pose):
             section.validate()
         _require(
             self.navigation.desired_distance_m <= self.pose.max_distance_m,
@@ -202,6 +252,7 @@ def config_from_dict(data: Optional[Mapping[str, Any]]) -> AppConfig:
         calibration=_build_section(CalibrationConfig, data.get("calibration"), "calibration"),
         pose=_build_section(PoseConfig, data.get("pose"), "pose"),
         navigation=_build_section(NavigationConfig, data.get("navigation"), "navigation"),
+        human_pose=_build_section(HumanPoseConfig, data.get("human_pose"), "human_pose"),
     )
     cfg.validate()
     return cfg
@@ -222,15 +273,24 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
 
 def with_overrides(cfg: AppConfig, *, camera_index: Optional[int] = None,
                    assigned_id: Optional[int] = None,
-                   tag_size_mm: Optional[float] = None) -> AppConfig:
+                   tag_size_mm: Optional[float] = None,
+                   pose_enabled: Optional[bool] = None,
+                   pose_model: Optional[str] = None,
+                   pose_diagnostics: Optional[bool] = None) -> AppConfig:
     """Return a validated copy of cfg with command-line overrides applied."""
-    camera, tag = cfg.camera, cfg.tag
+    camera, tag, human_pose = cfg.camera, cfg.tag, cfg.human_pose
+    if pose_enabled is not None:
+        human_pose = dataclasses.replace(human_pose, enabled=pose_enabled)
+    if pose_model is not None:
+        human_pose = dataclasses.replace(human_pose, model_path=pose_model)
+    if pose_diagnostics is not None:
+        human_pose = dataclasses.replace(human_pose, show_diagnostics=pose_diagnostics)
     if camera_index is not None:
         camera = dataclasses.replace(camera, index=camera_index)
     if assigned_id is not None:
         tag = dataclasses.replace(tag, assigned_id=assigned_id)
     if tag_size_mm is not None:
         tag = dataclasses.replace(tag, size_mm=tag_size_mm)
-    new_cfg = dataclasses.replace(cfg, camera=camera, tag=tag)
+    new_cfg = dataclasses.replace(cfg, camera=camera, tag=tag, human_pose=human_pose)
     new_cfg.validate()
     return new_cfg

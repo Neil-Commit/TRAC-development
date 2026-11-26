@@ -16,6 +16,7 @@ class NavState(str, Enum):
     UNCALIBRATED_STOP = "UNCALIBRATED_STOP"
     POSE_INVALID_STOP = "POSE_INVALID_STOP"
     TOO_CLOSE_STOP = "TOO_CLOSE_STOP"
+    TARGET_UNVERIFIED_STOP = "TARGET_UNVERIFIED_STOP"   # Phase 0.1 additions tag valid b the person is not verified
     ALIGN_LEFT = "ALIGN_LEFT"
     ALIGN_RIGHT = "ALIGN_RIGHT"
     FOLLOW_FORWARD = "FOLLOW_FORWARD"
@@ -30,12 +31,13 @@ STOP_STATES = frozenset({
     NavState.UNCALIBRATED_STOP,
     NavState.POSE_INVALID_STOP,
     NavState.TOO_CLOSE_STOP,
+    NavState.TARGET_UNVERIFIED_STOP,
 })
 
 
 @dataclass(frozen=True)
 class Command:
-    """Simulated velocity command (never sent to hardware)."""
+    """Simulated velocity command."""
 
     linear_mps: float = 0.0
     angular_rps: float = 0.0  
@@ -61,7 +63,10 @@ class NavInput:
     calibrated: bool
     angle_deg: Optional[float] = None
     distance_m: Optional[float] = None
-    note: str = ""  
+    note: str = ""
+    # Phase 0.1 only chj
+    target_verified: bool = True
+    unverified_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -126,6 +131,12 @@ class NavigationPolicy:
         if (not _finite(raw_angle) or not _finite(raw_dist)
                 or raw_dist <= 0 or abs(raw_angle) >= 90):
             return self._stop(NavState.POSE_INVALID_STOP, inp.note or "No valid pose for assigned tag")
+
+        if not inp.target_verified:
+            return self._stop(
+                NavState.TARGET_UNVERIFIED_STOP,
+                inp.unverified_reason or "Assigned tag is not verified on a single person",
+            )
 
         too_close_reason = (
             f"Target {{:.2f}} m is inside the minimum safe distance ({cfg.min_safe_distance_m:.2f} m)"
