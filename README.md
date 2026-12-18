@@ -1,4 +1,5 @@
 <img width="1920" height="1080" alt="supervisor" src="https://github.com/user-attachments/assets/58d221ec-8218-45b1-b373-8cb68f09bd3b" />
+
 # TRAC Development
 
 Don’t be confused by the phases. Here’s your quick redirectory:
