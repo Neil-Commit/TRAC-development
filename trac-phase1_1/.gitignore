@@ -3,7 +3,7 @@ venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
-test
+test/
 
 # Speech model (large download, fetch it with scripts/download_model.py)
 models/*

@@ -6,6 +6,7 @@ venv/
 .pytest_cache/
 build/
 dist/
+test/
 
 # User-generated data (machine/camera specific, do not commit)
 calibration/*.json
