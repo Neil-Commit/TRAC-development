@@ -1,0 +1,11 @@
+{
+  "image_width": 1280,
+  "image_height": 720,
+  "camera_matrix": [[759.8, 0.0, 639.5], [0.0, 759.8, 359.5], [0.0, 0.0, 1.0]],
+  "dist_coeffs": [0.0, 0.0, 0.0, 0.0, 0.0],
+  "rms_error_px": 0.1,
+  "mean_view_error_px": 0.1,
+  "num_views": 1,
+  "created_utc": "simulation-derived; not a physical camera calibration",
+  "pattern": {"source": "Webots pinhole camera", "horizontal_fov_rad": 1.4, "derivation": "fx=(width/2)/tan(horizontal_fov/2); square pixels"}
+}

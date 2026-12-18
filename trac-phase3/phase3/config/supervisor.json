@@ -1,0 +1,14 @@
+{
+  "phase0_root": "../review_archives/phase0/trac-phase0",
+  "phase1_root": "../review_archives/phase1/trac-phase1_1",
+  "input": "webots",
+  "host": "127.0.0.1",
+  "port": 8765,
+  "camera_width": 1280,
+  "camera_height": 720,
+  "camera_fov_rad": 1.4,
+  "tag_id": 0,
+  "tag_size_m": 0.1002,
+  "desired_distance_m": 1.0,
+  "tracking_ttl_s": 0.6
+}
