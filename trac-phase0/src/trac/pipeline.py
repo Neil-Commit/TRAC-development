@@ -12,7 +12,7 @@ from .detector import AprilTagDetector, TagDetection
 from .human_pose import PoseResult, PoseSource, PoseStats
 from .navigation import NavDecision, NavigationPolicy, NavInput
 from .pose import TagPose, compute_pose
-from .target_memory import TargetMemory, TargetObservation, motion_allowed
+from .target_memory import TargetMemory, TargetObservation, TargetStatus, motion_allowed
 
 
 def split_detections(detections: List[TagDetection], assigned_id: int
@@ -60,7 +60,8 @@ class TracPipeline:
         self._pose_source = pose_source
         self._pose_cfg: HumanPoseConfig = cfg.human_pose
         self.target_memory: Optional[TargetMemory] = (
-            (target_memory or TargetMemory(cfg.human_pose)) if pose_source is not None else None)
+            (target_memory or TargetMemory(cfg.human_pose, stable_frames=cfg.navigation.required_valid_frames))
+            if pose_source is not None else None)
         self._frame_id = 0
 
     @property
@@ -117,9 +118,14 @@ class TracPipeline:
                 tag_center=None if assigned is None else (float(assigned.center[0]), float(assigned.center[1])),
                 tag_pose_valid=pose is not None, pose_result=pose_result, any_tag_visible=bool(detections))
 
-        verified, unverified_reason = True, ""
-        if target is not None and not motion_allowed(target, self._pose_cfg.stop_on_uncertain_person):
-            verified, unverified_reason = False, target.reason
+        verified, unverified_reason, hold = True, "", False
+        if target is not None:
+            if target.identity_conflict and target.status == TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN:
+            
+                verified = hold = target.conflict_counted
+                unverified_reason = target.reason
+            elif not motion_allowed(target, self._pose_cfg.stop_on_uncertain_person):
+                verified, unverified_reason = False, target.reason
 
         nav_input = NavInput(
             any_tag_visible=bool(detections),
@@ -130,6 +136,7 @@ class TracPipeline:
             note=(note if not calibrated else (rejection or "")) or "",
             target_verified=verified,
             unverified_reason=unverified_reason,
+            hold_for_conflict=hold,
         )
         decision = self.policy.update(nav_input)
         return FrameResult(

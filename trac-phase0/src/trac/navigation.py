@@ -16,7 +16,7 @@ class NavState(str, Enum):
     UNCALIBRATED_STOP = "UNCALIBRATED_STOP"
     POSE_INVALID_STOP = "POSE_INVALID_STOP"
     TOO_CLOSE_STOP = "TOO_CLOSE_STOP"
-    TARGET_UNVERIFIED_STOP = "TARGET_UNVERIFIED_STOP"   # Phase 0.1 additions tag valid b the person is not verified
+    TARGET_UNVERIFIED_STOP = "TARGET_UNVERIFIED_STOP"   # Phase 0.1: tag valid, but its person is not verified
     ALIGN_LEFT = "ALIGN_LEFT"
     ALIGN_RIGHT = "ALIGN_RIGHT"
     FOLLOW_FORWARD = "FOLLOW_FORWARD"
@@ -37,7 +37,7 @@ STOP_STATES = frozenset({
 
 @dataclass(frozen=True)
 class Command:
-    """Simulated velocity command."""
+    """Simulated velocity command (never sent to hardware)."""
 
     linear_mps: float = 0.0
     angular_rps: float = 0.0  
@@ -64,9 +64,9 @@ class NavInput:
     angle_deg: Optional[float] = None
     distance_m: Optional[float] = None
     note: str = ""
-    # Phase 0.1 only chj
     target_verified: bool = True
     unverified_reason: str = ""
+    hold_for_conflict: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,6 +152,13 @@ class NavigationPolicy:
         angle, dist = self._angle, self._dist
         self._valid_frames = min(self._valid_frames + 1, cfg.required_valid_frames)
         self._update_flags(angle, dist)
+
+        if inp.hold_for_conflict:
+            return NavDecision(
+                NavState.TARGET_UNVERIFIED_STOP,
+                inp.unverified_reason or "Identity conflict: waiting for a stable association",
+                ZERO_COMMAND, angle, dist, self._valid_frames,
+            )
 
         if self._valid_frames < cfg.required_valid_frames:
             return NavDecision(

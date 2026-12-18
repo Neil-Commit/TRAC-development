@@ -1,5 +1,14 @@
-# Phase 0.1 + use this INSTEAD of requirements.txt, in a fresh virtual environment.
-
+# Phase 0.1 (human-pose tracking) environment.
+# Use this INSTEAD of requirements.txt, in a fresh virtual environment (never add it on top of requirements.txt).
+#
+# MediaPipe hard-requires opencv-contrib-python, and opencv-python and opencv-contrib-python both provide the
+# `cv2` module, so installing both corrupts the environment. This file therefore lists opencv-contrib-python and
+# NOT opencv-python. Phase 0 only uses OpenCV's main modules, which contrib includes.
+#
+#   python -m venv .venv  &&  activate it
+#   pip install -r requirements-pose.txt
+#   pip install -e . --no-deps          # --no-deps keeps pip from re-adding opencv-python
+#   python -m trac.download_pose_model
 opencv-contrib-python>=4.7.0
 numpy>=1.23
 PyYAML>=6.0

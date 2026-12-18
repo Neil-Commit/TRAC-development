@@ -40,3 +40,23 @@ navigation:
   linear_gain: 0.80               
   angular_gain: 1.50              
   max_forward_angle_deg: 60.0     
+#================================================================================
+human_pose:
+  enabled: false
+  backend: mediapipe                          # see src/trac/human_pose.py
+  model_path: models/pose_landmarker_lite.task   
+  max_people: 4                               # multi-person
+  min_pose_confidence: 0.5                    # min mean torso visibility
+  min_landmark_visibility: 0.5                
+  tag_mount: torso                            # where tag :: torso | belt | chest
+  association_margin: 0.35                    
+  max_prediction_s: 2.0                       
+  max_target_speed: 1.5                      
+  reacquire_gap_cap_s: 0.5                    
+  inference_interval_s: 0.10                  
+  inference_max_side_px: 0                    
+  threaded: true                             
+  max_pose_age_s: 0.5                         
+  time_sync_tolerance_s: 0.15                
+  stop_on_uncertain_person: true              
+  show_diagnostics: true                      

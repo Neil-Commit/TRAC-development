@@ -16,6 +16,8 @@ dev = ["pytest>=7.0"]
 trac-sim = "trac.app:main"
 trac-calibrate = "trac.calibrate:main"
 trac-tags = "trac.generate_tags:main"
+trac-pose-model = "trac.download_pose_model:main"
+trac-eval = "trac.eval_log:main"
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }

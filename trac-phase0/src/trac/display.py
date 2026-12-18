@@ -92,6 +92,9 @@ def target_label(t: TargetObservation) -> str:
     if t.status == TargetStatus.TARGET_LOST:
         return "AMBIGUOUS - TARGET LOST" if t.ambiguous else "TARGET LOST"
     if t.status == TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN:
+        if t.identity_conflict:
+            k, n = t.conflict_progress or (0, 0)
+            return f"IDENTITY CONFLICT {k}/{n}"
         return "AMBIGUOUS" if t.ambiguous else "PERSON UNCERTAIN"
     if t.status == TargetStatus.POSE_INVALID:
         return "TAG POSE INVALID"
@@ -99,8 +102,8 @@ def target_label(t: TargetObservation) -> str:
 
 
 def target_color(t: TargetObservation) -> Color:
-    if t.ambiguous:
-        return RED          # ambiguity always stops, so it is shown like any other stop
+    if t.ambiguous or t.identity_conflict:
+        return RED          # ambiguity and identity conflicts always stop, so they are shown like any other stop
     return {TargetStatus.TAG_VERIFIED: GREEN, TargetStatus.PERSON_PREDICTED: ORANGE,
             TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN: YELLOW}.get(t.status, RED)
 
@@ -126,6 +129,14 @@ def _draw_skeleton(img: np.ndarray, person: PersonPose, color: Color, min_vis: f
             cv2.circle(img, (int(lm.x), int(lm.y)), 2, color, -1, cv2.LINE_AA)
 
 
+def _label(img: np.ndarray, text: str, box: Tuple[float, float, float, float], scale: float, color: Color,
+           thickness: int = 2) -> None:
+    """Person label above its box, shifted left if needed so it never runs off the frame."""
+    (tw, _), _ = cv2.getTextSize(text, FONT, scale, thickness)
+    x = int(min(max(box[0], 4), max(4, img.shape[1] - tw - 4)))
+    _text(img, text, (x, max(int(box[1]) - 10, 18)), scale, color, thickness)
+
+
 def draw_people(img: np.ndarray, result: FrameResult, cfg: AppConfig, diagnostics: bool = True) -> None:
     """Pose outlines. Verified person: solid green. Predicted: dashed orange. Last-known: faint dashed."""
     t = result.target
@@ -143,6 +154,14 @@ def draw_people(img: np.ndarray, result: FrameResult, cfg: AppConfig, diagnostic
                 _dashed_rect(img, box, RED, 2)
         return
     label_color = target_color(t)
+    if t.identity_conflict and t.person is not None:
+        box = t.person.bbox(vis)                      # the person the tag is on NOW (not the one followed before)
+        if box is not None:
+            _draw_skeleton(img, t.person, RED, vis, 2)
+            _dashed_rect(img, box, RED, 3)
+            k, n = t.conflict_progress or (0, 0)
+            _label(img, f"IDENTITY CONFLICT: tag on a different person ({k}/{n} stable)", box, scale * 0.75, RED, 2)
+        return
     if t.person is not None:
         box = t.person.bbox(vis)
         if box is None:
@@ -154,11 +173,10 @@ def draw_people(img: np.ndarray, result: FrameResult, cfg: AppConfig, diagnostic
         else:
             cv2.rectangle(img, (int(box[0]), int(box[1])), (int(box[2]), int(box[3])), GREEN, 3, cv2.LINE_AA)
             text = f"PERSON ASSOCIATED WITH TAG {cfg.tag.assigned_id}"
-        _text(img, text, (int(box[0]), max(int(box[1]) - 10, 18)), scale * 0.75, label_color, 2)
+        _label(img, text, box, scale * 0.75, label_color, 2)
     elif t.person_is_predicted and t.anchor_bbox is not None:
         _dashed_rect(img, t.anchor_bbox, (110, 130, 150), 1, dash=6)
-        _text(img, "LAST KNOWN POSITION (person not matched)", (int(t.anchor_bbox[0]), max(int(t.anchor_bbox[1]) - 10, 18)),
-              scale * 0.7, (150, 170, 190), 1)
+        _label(img, "LAST KNOWN POSITION (person not matched)", t.anchor_bbox, scale * 0.7, (150, 170, 190), 1)
 
 
 def pose_hud_lines(result: FrameResult, cfg: AppConfig, perf: Optional[PerfSnapshot], pose_note: str,
@@ -179,8 +197,9 @@ def pose_hud_lines(result: FrameResult, cfg: AppConfig, perf: Optional[PerfSnaps
         lines.append((f"Last tag verification: {ago}", GRAY))
     reason = t.reason if len(t.reason) <= 96 else t.reason[:93] + "..."
     lines.append((f"TARGET REASON: {reason}", WHITE))
-    if t.person_changed:
-        lines.append(("Tag reacquired on a different person than predicted", YELLOW))
+    if t.identity_conflict and t.status == TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN:
+        k, n = t.conflict_progress or (0, 0)
+        lines.append((f"IDENTITY CONFLICT: tag reappeared on a different person; stopped until stable ({k}/{n})", RED))
     if t.status != TargetStatus.TAG_VERIFIED or result.decision.command.is_zero:
         if t.status != TargetStatus.TAG_VERIFIED:
             lines.append(("ZERO VELOCITY: assigned tag not verified (prediction never moves the robot)", RED))
@@ -296,7 +315,7 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
         _text(img, "STOP", (robot[0] + 26, robot[1] + 6), 0.55, RED, 2)
     elif cmd.linear_mps > 0:
         length = 18 + 0.3 * size * cmd.linear_mps / nav.max_linear_mps
-        theta = 0.6 * cmd.angular_rps / nav.max_angular_rps  # visual steer angle; + = lft
+        theta = 0.6 * cmd.angular_rps / nav.max_angular_rps  # visual steer angle; + = left
         start = (robot[0], robot[1] - 12)
         tip = (int(start[0] - math.sin(theta) * length), int(start[1] - math.cos(theta) * length))
         cv2.arrowedLine(img, start, tip, color, 3, cv2.LINE_AA, tipLength=0.3)

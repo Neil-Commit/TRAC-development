@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence
 
 COLUMNS = ["time_s", "frame_id", "mode", "nav_state", "linear_mps", "angular_rps", "assigned_tag_visible",
-           "target_status", "since_verified_s", "num_people", "pose_inference_ms", "camera_fps",
-           "processing_fps", "operator_flag"]
+           "target_status", "since_verified_s", "num_people", "identity_conflict", "pose_inference_ms",
+           "camera_fps", "processing_fps", "operator_flag"]
 
 
 class EvalLogger:
@@ -49,6 +49,7 @@ class EvalLogger:
                 "" if t is None else t.status.value,
                 "" if t is None or t.since_verified_s is None else f"{t.since_verified_s:.2f}",
                 "" if t is None else t.num_people,
+                "" if t is None else int(t.identity_conflict),
                 "" if perf is None or not perf.pose_inference_ms else f"{perf.pose_inference_ms:.1f}",
                 "" if perf is None else f"{perf.camera_fps:.1f}",
                 "" if perf is None else f"{perf.processing_fps:.1f}", self._flag,
@@ -127,6 +128,10 @@ def summarize(path: Path, min_episode_frames: int = 3) -> Dict[str, object]:
         known = [d for d in losses if d is not None]
         out["target_loss_duration_s_total"] = round(sum(known), 2)
         out["target_lost_at_end"] = sum(1 for d in losses if d is None)
+        conflict = [r["identity_conflict"] == "1" for r in rows]
+        out["identity_conflict_events"] = sum(1 for k in range(n) if conflict[k] and (k == 0 or not conflict[k - 1]))
+        out["identity_conflict_frames"] = sum(conflict)
+        out["nonzero_commands_during_conflict"] = sum(1 for nz, c in zip(nonzero, conflict) if nz and c)
         out["predicted_fraction_of_absence"] = (
             round(statistics.mean(e["predicted_fraction"] for e in episodes), 3) if episodes else None)
     for key, name in (("processing_fps", "processing_fps_mean"), ("camera_fps", "camera_fps_mean")):
