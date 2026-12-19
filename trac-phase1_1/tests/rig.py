@@ -70,9 +70,15 @@ class Rig:
         return self
 
     def push(self, *blocks):
+        # Feed simulated time without overrunning the bounded real-time queue.
+        # Tests for actual overflow drive the stream directly.
+        dropped = self.capture.dropped_chunks
         for b in blocks:
+            if self.capture.chunks.full():
+                wait_until(lambda: not self.capture.chunks.full())
             self.sd.last_stream.push(b)
             self.pushed += len(b) // 2
+        assert self.capture.dropped_chunks == dropped
         wait_until(lambda: self.controller._engine.audio_time * 16000 >= self.pushed - 1)
 
     def idle(self, seconds):

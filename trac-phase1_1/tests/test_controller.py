@@ -25,6 +25,26 @@ def rig(config, tmp_path):
 
 
 # --------------------------------------------------------------------------- use mode
+def test_startup_discards_buffered_audio_before_signalling_ready(config, tmp_path, monkeypatch):
+    r = Rig(config, tmp_path)
+    clear = r.capture.clear_chunks
+    ready_during_clear = []
+
+    def observe_clear():
+        ready_during_clear.append(r.controller.model_ready)
+        clear()
+
+    monkeypatch.setattr(r.capture, "clear_chunks", observe_clear)
+    r.sd.last_stream.push(wake_chunk("trac"))
+    try:
+        r.start()
+        assert ready_during_clear == [False]
+        wake, outcome = r.speak("track", "stop")
+        assert wake.word == "track" and outcome.processed.intent == Intent.SAFE_STOP_REQUEST
+    finally:
+        r.controller.shutdown()
+
+
 def test_use_mode_wake_then_command_updates_state_and_logs(rig):
     wake_event, out = rig.speak("track", "engine tools", delay=1.2)
     assert wake_event.word == "track" and wake_event.mode == Mode.USE and not wake_event.scored

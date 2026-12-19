@@ -1,102 +1,81 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from enum import Enum
-import math
-import time
+from .contracts import SupervisorDecision, VoiceIntent, WorkerHealth, State
+from .command_state import CommandState
+from .safety_policy import tracking_blocks, unhealthy
 
 
-class Intent(str, Enum):
-    FOLLOW = "FOLLOW_REQUEST"
-    STOP = "SAFE_STOP_REQUEST"
-    OPEN_ENGINE = "SELECT_ENGINE_TOOLS"
-    OPEN_CHASSIS = "SELECT_CHASSIS_TOOLS"
-    OPEN_ELECTRICAL = "SELECT_ELECTRICAL_TOOLS"
-    QUERY_STATUS = "QUERY_TOOL_STATUS"
-    CANCEL = "CANCEL_PENDING_ACTION"
+class DecisionEngine:
+    """Fail-closed supervisor. Only this decision can authorize virtual wheel motion."""
 
+    def __init__(self, cfg, limits):
+        self.cfg, self.limits = cfg, limits
+        self.state = CommandState()
+        self.samples, self.generations = {}, {}
+        self.counter = 0
+        self.was_ready = False
 
-@dataclass(frozen=True)
-class Tracking:
-    received_at: float
-    forward_mps: float
-    turn_rps: float
-    valid: bool
-    reason: str = ""
+    def reset(self, now: float) -> None:
+        self.samples.clear()
+        self.state.disarm(now)
+        self.was_ready = False
 
-
-@dataclass(frozen=True)
-class Decision:
-    forward_mps: float = 0.0
-    turn_rps: float = 0.0
-    reason: str = "standby"
-    compartment: str = ""
-
-
-class Arbiter:
-    """Fail-closed supervisor. The Webots bridge receives output from this class only."""
-    def __init__(self, tracking_ttl_s: float = 0.6):
-        self.tracking_ttl_s = tracking_ttl_s
-        self.follow_enabled = False
-        self.stop_latched = True
-        self.worker_ok = False
-        self.tracking: Tracking | None = None
-        self.compartment = ""
-
-    def worker_health(self, healthy: bool) -> None:
-        if self.worker_ok and not healthy:
-            self.follow_enabled = False
-            self.stop_latched = True
-        self.worker_ok = healthy
-
-    def update_tracking(self, tracking: Tracking) -> None:
-        self.tracking = tracking
-
-    def intent(self, intent: Intent) -> str:
-        if intent == Intent.CANCEL:
-            self.stop_latched = True
-            self.follow_enabled = False
-            self.compartment = ""
-            return "Pending simulated action cancelled; stopped"
-        if intent == Intent.QUERY_STATUS:
-            return f"Status query: {'following enabled' if self.follow_enabled and not self.stop_latched else 'stopped'}"
-        if intent == Intent.STOP:
-            self.stop_latched = True
-            self.follow_enabled = False
-            self.compartment = ""
-            return "STOP latched"
-        if intent == Intent.FOLLOW:
-            if not self.worker_ok:
-                return "FOLLOW refused: workers are not healthy"
-            self.stop_latched = False
-            self.follow_enabled = True
-            self.compartment = ""
-            return "FOLLOW enabled; waiting for valid tracking"
-        compartment = intent.value.removeprefix("SELECT_").removesuffix("_TOOLS").lower()
-        current = self.decision()
-        if current.forward_mps != 0 or current.turn_rps != 0:
-            return "Compartment request refused while moving"
-        self.follow_enabled = False
-        self.stop_latched = True
-        self.compartment = compartment
-        return f"Simulated {compartment} compartment open"
-
-    def decision(self, now: float | None = None) -> Decision:
-        now = time.monotonic() if now is None else now
-        if not self.worker_ok:
-            return Decision(reason="worker fault")
-        if self.stop_latched or not self.follow_enabled:
-            return Decision(reason="stopped" if self.stop_latched else "follow not enabled")
-        t = self.tracking
-        if t is None or now - t.received_at > self.tracking_ttl_s or now < t.received_at:
-            return Decision(reason="tracking stale")
-        if not t.valid or not math.isfinite(t.forward_mps) or not math.isfinite(t.turn_rps):
-            return Decision(reason=t.reason or "tracking invalid")
-        return Decision(t.forward_mps, t.turn_rps, "following")
-
-    def worker_restarted(self) -> None:
-        self.worker_ok = False
-        self.follow_enabled = False
-        self.stop_latched = True
-        self.tracking = None
-
+    def decide(self, events, health, faults, connected: bool, now: float) -> SupervisorDecision:
+        self.counter += 1
+        s = self.state
+        generation = {k: h.restarts for k, h in health.items()}
+        if self.generations and generation != self.generations:
+            self.reset(now)
+        self.generations = generation
+        voice = []
+        for e in events:
+            if isinstance(e.payload, VoiceIntent):
+                voice.append(e)
+            elif isinstance(e.payload, WorkerHealth):
+                if e.payload.state != State.HEALTHY:
+                    faults = {**faults, e.source: e.payload.error or e.payload.state.value}
+            else:
+                self.samples[e.source] = e
+        blocks = []
+        if s.emergency:
+            blocks.append(("emergency", "emergency stop"))
+        blocks.extend(sorted(faults.items()))
+        if not connected:
+            blocks.append(("actuator", "actuator disconnected"))
+        blocks.extend(unhealthy(health, self.limits, now))
+        deadlines = [now + 0.30]
+        deadlines.extend(health[k].last_event + limit for k, limit in self.limits.items() if k in health)
+        for name in ("tracking", "lidar"):
+            if name not in self.limits:
+                continue
+            sample = self.samples.get(name)
+            ttl = self.cfg["tracking_ttl_s"] if name == "tracking" else self.limits[name]
+            if sample is None or not 0 <= now - sample.timestamp_monotonic < ttl:
+                blocks.append((name, f"{name} missing or stale"))
+            else:
+                deadlines.append(sample.timestamp_monotonic + ttl)
+        # Recovery needs a fresh FOLLOW. A brief tag conflict only holds the wheels at zero.
+        ready = not blocks
+        if not ready or not self.was_ready:
+            s.disarm(now)
+        self.was_ready = ready
+        t = self.samples.get("tracking")
+        if t:
+            blocks.extend(tracking_blocks(t.payload, self.cfg["tag_id"], now))
+            deadlines.append(t.payload.pose_expires)
+        scan = self.samples.get("lidar")
+        if "lidar" in self.limits and scan:
+            p = scan.payload
+            if p.stop_required or p.closest_distance_m <= self.cfg["lidar"]["stop_distance_m"]:
+                blocks.append(("lidar", "obstacle stop"))
+        s.consume(voice, ready, now, self.limits["voice"])
+        if not s.follow:
+            blocks.append(("stop", "STOP latched"))
+        if s.compartment:
+            blocks.append(("compartment", f"{s.compartment} selected"))
+        if blocks:
+            return SupervisorDecision(self.counter, False, 0., 0., blocks[0][1],
+                                      tuple(dict.fromkeys(k for k, _ in blocks)), s.compartment, now + .30)
+        p = t.payload
+        v, w = p.suggested_forward_mps, p.suggested_turn_rps
+        return SupervisorDecision(self.counter, bool(v or w), v, w, p.reason, (), "", min(deadlines))

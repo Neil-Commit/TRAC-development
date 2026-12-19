@@ -42,4 +42,4 @@ def listening_view(*, model_ready: bool, mic_status: MicStatus, state: Listening
     if cooldown_remaining_s > 0:
         return ListeningView(f"TRAC is listening \u2014 cooldown {cooldown_remaining_s:.1f} s", Tone.GRAY)
     return ListeningView(
-        f"TRAC is listening \u2014 trigger say: {OPEN_QUOTE}TRAC{CLOSE_QUOTE} or {OPEN_QUOTE}Track{CLOSE_QUOTE}", Tone.BLUE)
+        f"{ListeningState.IDLE_LISTENING.value} \u2014 Say {OPEN_QUOTE}TRAC{CLOSE_QUOTE} or {OPEN_QUOTE}Track{CLOSE_QUOTE}", Tone.BLUE)

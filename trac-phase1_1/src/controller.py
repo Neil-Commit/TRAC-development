@@ -137,6 +137,8 @@ class VoiceController:
         self._stop = threading.Event()
         self._worker: Optional[threading.Thread] = None
         self.updates: "queue.Queue[Update]" = queue.Queue()
+        self._engine_reset_requested: Optional[str] = None
+        self._observed_dropped_chunks = capture.dropped_chunks
 
         self._mode = Mode.USE
         self._trial: Optional[_Trial] = None
@@ -192,11 +194,12 @@ class VoiceController:
         except Exception as exc:
             self._post(ModelStatus(False, f"Speech engine failed to start: {exc}"))
             return
+        # Finish discarding startup audio before callers can see the ready signal.
+        self.capture.clear_chunks()
+        generation = self.capture.generation
         self._engine = engine
         warnings = getattr(engine, "warnings", [])
         self._post(ModelStatus(True, "Speech model ready. " + " ".join(warnings)))
-        self.capture.clear_chunks()
-        generation = self.capture.generation
 
         while not self._stop.is_set():
             if self.capture.generation != generation:          
@@ -209,6 +212,14 @@ class VoiceController:
             now = self._mono()
             with self._lock:
                 engine.command_stage_enabled = self._mode != Mode.FALSE_WAKE
+                reset_reason, self._engine_reset_requested = self._engine_reset_requested, None
+            dropped = self.capture.dropped_chunks
+            if dropped != self._observed_dropped_chunks:
+                self._observed_dropped_chunks = dropped
+                reset_reason = "Audio backlog dropped; interaction reset"
+                self._post(Notice("Audio processing fell behind; the current interaction was reset.", Tone.YELLOW))
+            if reset_reason:
+                self._reset_engine(reset_reason)
             if chunk is not None:
                 try:
                     for event in engine.process_audio(chunk):
@@ -270,6 +281,11 @@ class VoiceController:
 
     def _on_finished(self, event: CommandFinished, now: float) -> None:
         with self._lock:
+            if self._mode != self._interaction_mode:
+                # A mode switch invalidates the interaction even if its final
+                # recognizer event arrived before the worker handled the reset.
+                self._post(Notice("Interaction cancelled because the operating mode changed.", Tone.YELLOW))
+                return
             processed = self._processor.finish(event.wake_word, event.kind, event.raw_transcript, event.intent)
             response_ms = (now - self._wake_wall) * 1000.0
             mode = self._interaction_mode
@@ -463,6 +479,8 @@ class VoiceController:
             if self._mode == Mode.FALSE_WAKE:
                 self.stop_false_wake_run()
             self._mode = mode
+            if self._engine is not None and self._engine.state != ListeningState.IDLE_LISTENING:
+                self._engine_reset_requested = "Operating mode changed"
 
     def reset_state(self) -> StateSnapshot:
         with self._lock:

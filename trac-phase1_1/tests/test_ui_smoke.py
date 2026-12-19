@@ -25,24 +25,35 @@ def wait(dash, condition, timeout=3.0):
     raise AssertionError("timed out")
 
 
-@pytest.fixture
-def ui(config, tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def tk_root():
     try:
         root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display available")
+    except tk.TclError as exc:
+        pytest.skip(f"no display available: {exc}")
+    root.withdraw()
+    yield root
+    root.destroy()
+
+
+@pytest.fixture
+def ui(config, tmp_path, monkeypatch, tk_root):
+    root = tk.Toplevel(tk_root)
     rig = Rig(config, tmp_path, wake_overrides={"cooldown_ms": 0, "debounce_ms": 0})
     monkeypatch.setattr(ui_module, "list_input_devices", lambda: list_input_devices(rig.sd))
     monkeypatch.setattr(ui_module, "reinitialize_audio_backend", lambda: None)
     dash = Dashboard(root, rig.controller, rig.cfg)
-    rig.controller.start()
-    wait(dash, lambda: rig.controller.model_ready)
-    dash.rig = rig
-    yield dash
     try:
+        rig.controller.start()
+        wait(dash, lambda: rig.controller.model_ready and root.winfo_ismapped())
+        dash.rig = rig
+        yield dash
+    finally:
+        # Each window owns timers and an application-wide Return binding.
+        for timer in root.tk.splitlist(root.tk.call("after", "info")):
+            root.after_cancel(timer)
+        root.unbind_all("<Return>")
         dash.close()
-    except tk.TclError:
-        pass
 
 
 def bg(widget):
@@ -133,9 +144,10 @@ def test_test_mode_trial_with_enter_key_and_metrics(ui):
     assert "select the expected command" in ui.status_var.get()
 
     ui.expected_box.set("TRAC, stop")
+    ui.root.focus_force()
+    wait(ui, lambda: ui.root.focus_get() == ui.root)
     ui.root.event_generate("<Return>")
-    ui.root.update()
-    assert ui.controller.trial_status() is not None
+    wait(ui, lambda: ui.controller.trial_status() is not None)
     wait(ui, lambda: "Armed" in ui.trial_var.get())
 
     say(ui, "trac", "stop")

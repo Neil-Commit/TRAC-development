@@ -1,0 +1,10 @@
+# TRAC Phase 3 workers. Adapter names come from registry.py.
+workers:
+  tracking: {enabled: true, adapter: phase0_tracking}
+  voice: {enabled: true, adapter: phase1_voice}
+  lidar: {enabled: false, adapter: simulated_lidar}  # Phase 2 test input only
+lidar:
+  required: false     # if true, startup fails when LiDAR is disabled
+  stale_after_s: 0.5
+  stop_distance_m: 0.45
+actuator: webots

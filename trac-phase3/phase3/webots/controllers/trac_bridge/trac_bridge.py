@@ -1,125 +1,124 @@
-"""Webots controller: camera frames to supervisor; supervisor-only wheel commands."""
-from controller import Supervisor
+"""Webots controller: camera frames to supervisor and supervisor-only wheel commands."""
 import json
+import os
 import math
+from pathlib import Path
+from queue import Queue, Empty, Full
 import socket
-import struct
-import time
+import sys
+from threading import Thread, Event
+from time import monotonic
 
-HOST = "127.0.0.1"
-PORT = 8765
-FRAME = struct.Struct("!4sQdHHI")
-WHEEL_RADIUS_M = 0.10
-TRACK_WIDTH_M = 0.48
-COMMAND_TTL_S = 0.30
-MAX_FORWARD_MPS = 0.50
-MAX_TURN_RPS = 1.0
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "src"))
+from trac_phase3.wire import FRAME, REPLY, ZERO, receive, decode_reply
 
 
-def wheel_rates(v, w):
-    return ((v - w * TRACK_WIDTH_M / 2) / WHEEL_RADIUS_M,
-            (v + w * TRACK_WIDTH_M / 2) / WHEEL_RADIUS_M)
+class Link:
+    """One request in flight at a time. Only the stepping thread touches Webots devices."""
 
+    def __init__(self, address):
+        self.address = address
+        self.frames, self.done = Queue(1), Event()
+        self.output = (0., ZERO)
 
-def stop(left, right):
-    left.setVelocity(0.0)
-    right.setVelocity(0.0)
+    def speeds(self, now):
+        expiry, rates = self.output
+        return rates if now < expiry else ZERO
 
-
-def main():
-    robot = Supervisor()
-    timestep = int(robot.getBasicTimeStep())
-    camera = robot.getDevice("camera")
-    left = robot.getDevice("left wheel motor")
-    right = robot.getDevice("right wheel motor")
-    left.setPosition(float("inf")); right.setPosition(float("inf")); stop(left, right)
-    camera.enable(timestep)
-    mechanic = robot.getFromDef("MECHANIC")
-    keyboard = robot.getKeyboard()
-    keyboard.enable(timestep)
-    position = mechanic.getField("translation") if mechanic else None
-    sock = None
-    rx = bytearray()
-    seq = 0
-    last_command = 0.0
-    print("TRAC bridge armed at zero wheel speed; waiting for local supervisor")
-    while robot.step(timestep) != -1:
-        keys = set()
-        key = keyboard.getKey()
-        while key != -1:
-            keys.add(key & 0xffff)
-            key = keyboard.getKey()
-        dx = int(ord("W") in keys) - int(ord("S") in keys)
-        dy = int(ord("A") in keys) - int(ord("D") in keys)
-        if position and (dx or dy):
-            x, y, z = position.getSFVec3f()
-            step = 0.45 * timestep / 1000 / math.hypot(dx, dy)
-            position.setSFVec3f([max(-3.6, min(3.6, x + dx * step)),
-                                 max(-2.6, min(2.6, y + dy * step)), z])
-        if sock is None:
-            stop(left, right)
-            try:
-                sock = socket.create_connection((HOST, PORT), timeout=0.4)
-                sock.settimeout(0.15)
-                rx.clear()
-                print("Supervisor connected; wheels remain zero until FOLLOW is accepted")
-            except OSError:
-                continue
-        image = camera.getImage()
-        if image is None:
-            stop(left, right)
-            continue
-        width, height = camera.getWidth(), camera.getHeight()
-        raw = bytes(image)
-        seq += 1
+    def send(self, frame):
         try:
-            sock.sendall(FRAME.pack(b"TRCF", seq, time.monotonic(), width, height, len(raw)) + raw)
-            # One request in flight at a time: no camera backlog in TCP. Bridge watchdog still applies.
-            deadline = time.monotonic() + COMMAND_TTL_S
-            line = None
-            while time.monotonic() < deadline:
-                if b"\n" in rx:
-                    line, _, tail = rx.partition(b"\n")
-                    rx = bytearray(tail)
-                    break
-                try:
-                    chunk = sock.recv(4096)
-                except socket.timeout:
-                    continue
-                if not chunk:
-                    raise ConnectionError("supervisor disconnected")
-                rx.extend(chunk)
-                if len(rx) > 8192:
-                    raise ValueError("oversized supervisor response")
-            if line is None:
-                stop(left, right)
-                last_command = 0.0
-                continue
-            command = json.loads(line.decode("utf-8"))
-            if command.get("kind") != "wheel" or time.monotonic() - float(command["sent_at"]) > COMMAND_TTL_S:
-                raise ValueError("invalid or stale wheel command")
-            v, w = float(command["forward_mps"]), float(command["turn_rps"])
-            if not (math.isfinite(v) and math.isfinite(w)) or abs(v) > MAX_FORWARD_MPS or abs(w) > MAX_TURN_RPS:
-                raise ValueError("wheel command outside configured limits")
-            if time.monotonic() - float(command["sent_at"]) > COMMAND_TTL_S:
-                stop(left, right)
-            else:
-                lrate, rrate = wheel_rates(v, w)
-                left.setVelocity(lrate); right.setVelocity(rrate)
-                last_command = time.monotonic()
-        except Exception as exc:
-            stop(left, right)
-            print("Bridge fail-safe stop:", exc)
-            try: sock.close()
-            except OSError: pass
-            sock = None
-            last_command = 0.0
-        if last_command and time.monotonic() - last_command > COMMAND_TTL_S:
-            stop(left, right)
-            last_command = 0.0
-    stop(left, right)
-    if sock:
-        sock.close()
+            self.frames.put_nowait(frame)
+        except Full:
+            try:
+                self.frames.get_nowait()
+            except Empty:
+                pass
+            self.frames.put_nowait(frame)
+
+    def run(self):
+        while not self.done.is_set():
+            try:
+                with socket.create_connection(self.address, timeout=.25) as conn:
+                    while not self.done.is_set():
+                        try:
+                            seq, stamp, w, h, fov, image = self.frames.get(timeout=.1)
+                        except Empty:
+                            continue
+                        if monotonic() - stamp >= .25:
+                            self.output = (0., ZERO)
+                            continue
+                        conn.settimeout(.20)
+                        conn.sendall(FRAME.pack(b"CAM1", seq, stamp, w, h, fov, len(image)) + image)
+                        packet = receive(conn, REPLY.size, stamp + .30)
+                        self.output = decode_reply(packet, seq, monotonic())
+            except Exception as exc:
+                self.output = (0., ZERO)
+                print("Webots stopped", exc, flush=True)
+                self.done.wait(.5)
+
+
+def main() -> None:
+    from controller import Supervisor
+    robot = Supervisor()
+    step = int(robot.getBasicTimeStep())
+    motors = [robot.getDevice(side + " wheel motor") for side in ("left", "right")]
+    for motor in motors:
+        motor.setPosition(float("inf"))
+        motor.setVelocity(0.)
+    cfg = json.loads((ROOT / "config/supervisor.json").read_text(encoding="utf-8"))
+    if cfg["host"] != "127.0.0.1":
+        raise ValueError("Local supervisor required")
+    link = Link((cfg["host"], cfg["port"]))
+    try:
+        camera = robot.getDevice("camera")
+        camera.enable(step)
+        actor = robot.getFromDef("MECHANIC").getField("translation")
+        if os.environ.get("TRAC_RENDER_TRIAL") == "1":
+            from trials import capture
+            capture(robot, camera, actor, step)
+            return
+        Thread(target=link.run, daemon=True).start()
+        seq = 0
+        trial = os.environ.get("TRAC_DRIVE_TRIAL") == "1"
+        transitions = []
+        if trial:
+            height = float(os.environ.get("TRAC_TRIAL_HEIGHT", "1"))
+            robot.getFromDef("MOUNT").getField("translation").setSFVec3f([.28, 0., height])
+        started = monotonic()
+        last_moving = None
+        while robot.step(step) != -1:
+            t = robot.getTime()
+            actor.setSFVec3f([2.55, 0., 0.] if trial else
+                             [2.35 + .50 * math.sin(t * .3), .25 * math.sin(t * .55), 0.])
+            stamp = monotonic()
+            image = camera.getImage()
+            if image is None:
+                raise RuntimeError("Camera unavailable")
+            seq += 1
+            link.send((seq, stamp, camera.getWidth(), camera.getHeight(), camera.getFov(), bytes(image)))
+            for motor, rate in zip(motors, link.speeds(monotonic())):
+                motor.setVelocity(rate)
+            if trial:
+                rates = tuple(m.getVelocity() for m in motors)
+                moving = rates != ZERO
+                if moving != last_moving:
+                    transitions.append(moving)
+                    print("TRIAL Webots wheel targets", rates, "x", robot.getSelf().getPosition()[0], flush=True)
+                    last_moving = moving
+                if monotonic() - started > 14:
+                    required = 3 if os.environ.get("TRAC_APPROACH_TRIAL") == "1" else 5
+                    passed = len(transitions) >= required and not transitions[0] and not moving
+                    print("TRIAL wheel sequence", transitions, "passed", passed, flush=True)
+                    robot.simulationQuit(0 if passed else 1)
+                    return
+    finally:
+        link.done.set()
+        for motor in motors:
+            try:
+                motor.setVelocity(0.)
+            except Exception as exc:
+                print("Motor stop failed", exc)
 
 
 if __name__ == "__main__":

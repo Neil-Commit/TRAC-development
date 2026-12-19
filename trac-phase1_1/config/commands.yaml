@@ -3,37 +3,37 @@
 
 
 messages:
-  not_recognized: "Command not recognized."
-  timeout: "No command heard."
+  not_recognized: "Command not recognized. Please try again."
+  timeout: "No command heard. Returning to wake-word listening."
 
 commands:
   - intent: FOLLOW_REQUEST
     command_phrase: "follow"
     display_phrase: "TRAC, follow"
-    simulated_output: "Follow mode requested"
+    simulated_output: "Follow mode requested. Phase 3 vision and safety validation required."
 
   - intent: SAFE_STOP_REQUEST
     command_phrase: "stop"
     display_phrase: "TRAC, stop"
-    simulated_output: "Zero-velocity command simulated"
+    simulated_output: "Zero-velocity command simulated."
 
   - intent: SELECT_ENGINE_TOOLS
     command_phrase: "engine tools"
     display_phrase: "TRAC, engine tools"
     compartment: ENGINE
-    simulated_output: "Engine Service compartment selected"
+    simulated_output: "Engine Service compartment selected."
 
   - intent: SELECT_CHASSIS_TOOLS
     command_phrase: "chassis tools"
     display_phrase: "TRAC, chassis tools"
     compartment: CHASSIS
-    simulated_output: "Chassis Service compartment selected"
+    simulated_output: "Chassis Service compartment selected."
 
   - intent: SELECT_ELECTRICAL_TOOLS
     command_phrase: "electrical tools"
     display_phrase: "TRAC, electrical tools"
     compartment: ELECTRICAL
-    simulated_output: "Electrical Service compartment selected"
+    simulated_output: "Electrical Service compartment selected."
 
   - intent: QUERY_TOOL_STATUS
     command_phrase: "tool status"

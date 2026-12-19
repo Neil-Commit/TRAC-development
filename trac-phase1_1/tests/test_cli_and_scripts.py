@@ -1,10 +1,12 @@
 import json
+from types import SimpleNamespace
 import wave
 import zipfile
 
 import pytest
 
 import app
+from scripts import download_model
 from src.command_processor import CommandProcessor
 from src.listening_engine import EngineConfig, ListeningEngine
 from scripts.download_model import MODEL_NAME, download_and_extract
@@ -118,3 +120,62 @@ def test_download_helper_rejects_wrong_archive_layout(tmp_path):
     make_zip(archive, ["something-else/readme.txt"])
     with pytest.raises(RuntimeError, match="expected"):
         download_and_extract(archive.as_uri(), tmp_path / "models")
+
+
+def test_https_install_and_cache(tmp_path, monkeypatch):
+    archive = tmp_path / "model.zip"
+    make_zip(archive, [f"{MODEL_NAME}/am/final.mdl"])
+    calls = []
+
+    def fetch(request, timeout):
+        calls.append((request.full_url, timeout))
+        return archive.open("rb")
+
+    def opener(handler):
+        assert isinstance(handler, download_model._HTTPSRedirect)
+        return SimpleNamespace(open=fetch)
+
+    monkeypatch.setattr(download_model.urllib.request, "build_opener", opener)
+    dest = tmp_path / "models"
+    target = download_and_extract(download_model.DEFAULT_URL, dest)
+    assert (target / "am/final.mdl").read_bytes() == b"x"
+    assert download_and_extract(download_model.DEFAULT_URL, dest) == target
+    assert calls == [(download_model.DEFAULT_URL, 30)]
+
+
+@pytest.mark.parametrize("url", ["http://example.org/model.zip", "file://host/share/archive.zip",
+                                 "file:////host/share/archive.zip", "file:relative.zip"])
+def test_model_source_rejects_insecure_or_remote_files(tmp_path, url):
+    with pytest.raises(ValueError):
+        download_and_extract(url, tmp_path)
+
+
+def test_downloader_blocks_downgrade_before_following_redirect():
+    handler = download_model._HTTPSRedirect()
+    with pytest.raises(RuntimeError, match="non-HTTPS"):
+        handler.redirect_request(None, None, 302, "", {}, "http://example.org/model.zip")
+
+
+@pytest.mark.parametrize("limit", ["MAX_ARCHIVE_FILES", "MAX_UNCOMPRESSED_BYTES", "MAX_DOWNLOAD_BYTES"])
+def test_model_limits_leave_no_partial_install(tmp_path, monkeypatch, limit):
+    archive = tmp_path / "archive.zip"
+    make_zip(archive, [f"{MODEL_NAME}/am/final.mdl"])
+    monkeypatch.setattr(download_model, limit, 0)
+    with pytest.raises(RuntimeError, match="limit|too many"):
+        download_and_extract(archive.as_uri(), tmp_path / "models")
+    assert not list((tmp_path / "models").iterdir())
+
+
+def test_incomplete_model_preserves_existing_files(tmp_path):
+    archive = tmp_path / "archive.zip"
+    make_zip(archive, [f"{MODEL_NAME}/am/readme"])
+    dest = tmp_path / "models"
+    with pytest.raises(RuntimeError, match="final.mdl"):
+        download_and_extract(archive.as_uri(), dest)
+    assert not (dest / MODEL_NAME).exists()
+    keep = dest / MODEL_NAME / "am" / "notes"
+    keep.parent.mkdir(parents=True)
+    keep.write_text("keep")
+    with pytest.raises(RuntimeError, match="incomplete"):
+        download_and_extract(archive.as_uri(), dest)
+    assert keep.read_text() == "keep"
