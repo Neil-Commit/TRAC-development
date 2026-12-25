@@ -1,4 +1,4 @@
-<img width="1920" height="1080" alt="supervisor" src="https://github.com/user-attachments/assets/58d221ec-8218-45b1-b373-8cb68f09bd3b" />
+<img width="1920" height="1080" alt="supervisor2" src="https://github.com/user-attachments/assets/e5a3a9b6-2732-4c61-871e-c8536eb42cc0" />
 
 # TRAC Development
 
