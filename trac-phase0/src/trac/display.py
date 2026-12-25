@@ -50,7 +50,6 @@ def _blend_rect(img: np.ndarray, p1: Tuple[int, int], p2: Tuple[int, int], color
     img[y1:y2, x1:x2] = cv2.addWeighted(roi, 1 - alpha, np.full_like(roi, color), alpha, 0)
 
 
-#===================================================================== camera overlay
 def draw_tags(img: np.ndarray, result: FrameResult, assigned_id: int) -> None:
     scale = max(0.5, img.shape[1] / 1280 * 0.7)
     for det in result.detections:
@@ -74,13 +73,17 @@ def draw_tags(img: np.ndarray, result: FrameResult, assigned_id: int) -> None:
 
 def draw_centerline(img: np.ndarray, result: FrameResult) -> None:
     h, w = img.shape[:2]
-    #The optical axis
     x = int(round(result.calibration.cx)) if result.calibration is not None else w // 2
     for y in range(0, h, 20):
         cv2.line(img, (x, y), (x, min(y + 10, h)), CYAN, 1, cv2.LINE_AA)
+    if result.tracking is not None:
+        for threshold, color in ((result.tracking.center_deadband, CYAN),
+                                 (result.tracking.turn_threshold, ORANGE)):
+            for sign in (-1,1):
+                xx = round(w/2*(1+sign*threshold))
+                cv2.line(img,(xx,0),(xx,h),color,1,cv2.LINE_AA)
 
 
-# ============================================================== Phase 0.1: people and target status
 def target_label(t: TargetObservation) -> str:
     """Short status wording. Deliberately says nothing about who the person IS: only what the tag established."""
     if t.status == TargetStatus.TAG_VERIFIED:
@@ -103,7 +106,7 @@ def target_label(t: TargetObservation) -> str:
 
 def target_color(t: TargetObservation) -> Color:
     if t.ambiguous or t.identity_conflict:
-        return RED          # ambiguity and identity conflicts always stop, so they are shown like any other stop
+        return RED
     return {TargetStatus.TAG_VERIFIED: GREEN, TargetStatus.PERSON_PREDICTED: ORANGE,
             TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN: YELLOW}.get(t.status, RED)
 
@@ -148,14 +151,14 @@ def draw_people(img: np.ndarray, result: FrameResult, cfg: AppConfig, diagnostic
         for person in t.people:
             _draw_skeleton(img, person, (140, 140, 140), vis)
     if t.ambiguous:
-        for person in t.people:                       # which people could be the tag wearer is unclear
+        for person in t.people:
             box = person.bbox(vis)
             if box is not None:
                 _dashed_rect(img, box, RED, 2)
         return
     label_color = target_color(t)
     if t.identity_conflict and t.person is not None:
-        box = t.person.bbox(vis)                      # the person the tag is on NOW (not the one followed before)
+        box = t.person.bbox(vis)
         if box is not None:
             _draw_skeleton(img, t.person, RED, vis, 2)
             _dashed_rect(img, box, RED, 3)
@@ -201,8 +204,8 @@ def pose_hud_lines(result: FrameResult, cfg: AppConfig, perf: Optional[PerfSnaps
         k, n = t.conflict_progress or (0, 0)
         lines.append((f"IDENTITY CONFLICT: tag reappeared on a different person; stopped until stable ({k}/{n})", RED))
     if t.status != TargetStatus.TAG_VERIFIED or result.decision.command.is_zero:
-        if t.status != TargetStatus.TAG_VERIFIED:
-            lines.append(("ZERO VELOCITY: assigned tag not verified (prediction never moves the robot)", RED))
+        if t.status != TargetStatus.TAG_VERIFIED and result.decision.command.is_zero:
+            lines.append(("ZERO VELOCITY: person association unavailable", RED))
     if diagnostics and perf is not None:
         lines.append((f"pose results: {perf.pose_completed} done, {perf.pose_dropped_busy} dropped (busy), "
                       f"{perf.pose_stale_frames} stale frames", GRAY))
@@ -243,6 +246,9 @@ def draw_hud(img: np.ndarray, result: FrameResult, cfg: AppConfig, perf: Optiona
     lines.append((f"REASON: {d.reason}", WHITE))
     lines.append((f"SIM CMD  linear {d.command.linear_mps:.2f} m/s   angular {d.command.angular_rps:+.2f} rad/s", WHITE))
     lines.extend(pose_hud_lines(result, cfg, perf, pose_note, diagnostics))
+    if result.tracking is not None:
+        from .tracking_display import lines as tracking_lines
+        lines.extend((line, CYAN) for line in tracking_lines(result))
     lines.append(("SIMULATION ONLY - no hardware output", GRAY))
 
     pad = 10
@@ -253,7 +259,6 @@ def draw_hud(img: np.ndarray, result: FrameResult, cfg: AppConfig, perf: Optiona
         _text(img, text, (pad * 2, pad + (i + 1) * line_h - 4), scale, color, 1)
 
 
-#===================================================================== top-down panel
 def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None:
     """Small top-down view. Shows inputs (tag position) and outputs (decision) only."""
     h, w = img.shape[:2]
@@ -265,7 +270,7 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
     _blend_rect(img, (x0, y0), (x0 + size, y0 + size), (25, 25, 25), 0.75)
     cv2.rectangle(img, (x0, y0), (x0 + size, y0 + size), GRAY, 1)
     _text(img, "NAVIGATION DECISION", (x0 + 8, y0 + 20), 0.5, WHITE, 1)
-    if result.target is not None:      # Phase 0.1: what the tag has (or has not) verified
+    if result.target is not None:
         label = f"TARGET: {target_label(result.target)}"
         tw = cv2.getTextSize(label, FONT, 0.38, 1)[0][0]
         _text(img, label, (x0 + size - tw - 8, y0 + 38), 0.38, target_color(result.target), 1)
@@ -277,11 +282,10 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
 
     robot = (x0 + size // 2, y0 + size - 62)
     view_range_m = max(2.0 * nav.desired_distance_m, 2.0)
-    if pose is not None:  # grow the view so the tag stays visible; 0.5 m steps avoid jitter
+    if pose is not None:
         view_range_m = max(view_range_m, math.ceil(pose.z_m * 1.1 * 2) / 2)
     px_per_m = (robot[1] - (y0 + 34)) / view_range_m
 
-    # Desired-distance zone and minimum-safe arc
     zone = np.zeros_like(img[y0:y0 + size, x0:x0 + size])
     r_des = int(nav.desired_distance_m * px_per_m)
     cv2.ellipse(zone, (robot[0] - x0, robot[1] - y0), (r_des, r_des), 0, 180, 360, (70, 140, 70), -1)
@@ -293,11 +297,9 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
     cv2.ellipse(img, robot, (r_min, r_min), 0, 180, 360, RED, 1, cv2.LINE_AA)
     _text(img, f"{nav.desired_distance_m:.1f} m", (robot[0] + r_des - 42, robot[1] - 6), 0.4, GREEN, 1)
 
-    # Robot (triangle pointing forward/up)
     tri = np.array([[robot[0], robot[1] - 12], [robot[0] - 9, robot[1] + 9], [robot[0] + 9, robot[1] + 9]], np.int32)
     cv2.fillPoly(img, [tri], WHITE, cv2.LINE_AA)
 
-    # Tag (input): only when a valid current pose exists
     if pose is not None:
         tx, ty = robot[0] + pose.x_m * px_per_m, robot[1] - pose.z_m * px_per_m
         cx = int(min(max(tx, x0 + 8), x0 + size - 8))
@@ -308,7 +310,6 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
         msg = "NO METRIC POSE" if not result.calibrated else "NO VALID TAG POSE"
         _text(img, msg, (x0 + 8, y0 + 42), 0.42, GRAY, 1)
 
-    # Direction (output)
     cmd = d.command
     if d.is_stop:
         cv2.circle(img, robot, 20, RED, 2, cv2.LINE_AA)
@@ -335,7 +336,6 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
     else:
         _text(img, "HOLD", (robot[0] + 18, robot[1] + 6), 0.55, YELLOW, 2)
 
-    # Footer: inputs and outputs only
     if pose is not None:
         _text(img, f"IN  x {pose.x_m:+.2f}  z {pose.z_m:.2f} m", (x0 + 8, y0 + size - 26), 0.42, WHITE, 1)
     else:
@@ -343,7 +343,6 @@ def draw_nav_panel(img: np.ndarray, result: FrameResult, cfg: AppConfig) -> None
     _text(img, f"OUT {d.state.value}", (x0 + 8, y0 + size - 8), 0.42, color, 1)
 
 
-#=====================================================================  entry point
 def render(frame: np.ndarray, result: FrameResult, cfg: AppConfig, show_hud: bool = True,
            perf: Optional[PerfSnapshot] = None, pose_note: str = "",
            diagnostics: Optional[bool] = None) -> np.ndarray:

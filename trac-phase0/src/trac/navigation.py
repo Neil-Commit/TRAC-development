@@ -16,7 +16,7 @@ class NavState(str, Enum):
     UNCALIBRATED_STOP = "UNCALIBRATED_STOP"
     POSE_INVALID_STOP = "POSE_INVALID_STOP"
     TOO_CLOSE_STOP = "TOO_CLOSE_STOP"
-    TARGET_UNVERIFIED_STOP = "TARGET_UNVERIFIED_STOP"   # Phase 0.1: tag valid, but its person is not verified
+    TARGET_UNVERIFIED_STOP = "TARGET_UNVERIFIED_STOP"
     ALIGN_LEFT = "ALIGN_LEFT"
     ALIGN_RIGHT = "ALIGN_RIGHT"
     FOLLOW_FORWARD = "FOLLOW_FORWARD"
@@ -98,7 +98,6 @@ class NavigationPolicy:
         self._cfg = cfg
         self.reset()
 
-   #=====================================================================  state
     def reset(self) -> None:
         self._valid_frames = 0
         self._angle: Optional[float] = None
@@ -106,11 +105,17 @@ class NavigationPolicy:
         self._centered: Optional[bool] = None
         self._far: Optional[bool] = None
 
+    def checkpoint(self):
+        """Preserve a verified state across a bounded, zero-motion pose debounce."""
+        return self._valid_frames,self._angle,self._dist,self._centered,self._far
+
+    def restore(self, checkpoint):
+        self._valid_frames,self._angle,self._dist,self._centered,self._far = checkpoint
+
     def _stop(self, state: NavState, reason: str) -> NavDecision:
         self.reset()
         return NavDecision(state, reason, ZERO_COMMAND)
 
-    #=====================================================================  update
     def update(self, inp: NavInput) -> NavDecision:
         cfg = self._cfg
 
@@ -168,7 +173,6 @@ class NavigationPolicy:
             )
         return self._decide(angle, dist)
 
-    #=====================================================================  internals
     def _smooth(self, angle: float, dist: float) -> None:
         if self._angle is None or self._dist is None:
             self._angle, self._dist = angle, dist
@@ -182,12 +186,12 @@ class NavigationPolicy:
         off = abs(angle)
         if self._centered is None or not self._centered:
             self._centered = off <= cfg.angle_deadband_deg
-        else:  # already centered
+        else:
             self._centered = off <= cfg.angle_deadband_deg + cfg.angle_hysteresis_deg
 
         if self._far is None or self._far:
-            self._far = dist > cfg.desired_distance_m
-        else:  # already within desired distance
+            self._far = dist > cfg.desired_distance_m + cfg.distance_tolerance_m
+        else:
             self._far = dist > cfg.desired_distance_m + cfg.distance_hysteresis_m
 
     def _clamp(self, linear: float, angular: float) -> Command:

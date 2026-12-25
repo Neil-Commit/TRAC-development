@@ -42,6 +42,9 @@ class TargetObservation:
     identity_conflict: bool = False         
     conflict_counted: bool = False          
     conflict_progress: Optional[Tuple[int, int]] = None   
+    sync_error_s: Optional[float] = None
+    association_scores: Tuple[Optional[float], ...] = ()
+    pose_detail: str = ""
 
 
 @dataclass
@@ -70,7 +73,7 @@ def motion_allowed(obs: TargetObservation, stop_on_uncertain_person: bool) -> bo
 class _Anchor:
     center: Point
     bbox: Optional[Box]
-    scale: float            # torso length in pixs HSAHHAH hindi inch!
+    scale: float
     update_t: float
 
 
@@ -86,7 +89,7 @@ class _Conflict:
 @dataclass
 class _Assoc:
     frame_id: int
-    kind: str               # ASSOCIATED | AMBIGUOUS | NO_MATCH | NO_PEOPLE | JUMP | UNALIGNED
+    kind: str
     reason: str
     person: Optional[PersonPose] = None
     tag_at: Optional[Point] = None         
@@ -112,7 +115,6 @@ class TargetMemory:
         self.stats = TargetStats()
         self.reset()
 
-    # ------------------------------------------------------------------ lifecycle
     def reset(self) -> None:
         
         self._anchor: Optional[_Anchor] = None
@@ -123,7 +125,10 @@ class TargetMemory:
         self._prev_status: Optional[TargetStatus] = None
         self._ever_verified = False
         self._cache: Optional[_Assoc] = None
-        self._tag_hist: Deque[Tuple[float, Point]] = deque()
+        self._sync_error = None
+        self._pose_detail = ""
+        self._scores = ()
+        self._tag_hist: Deque[Tuple[float, Point, Optional[int]]] = deque()
         self._pred_person: Optional[PersonPose] = None
         self._pred_visible = False
         self._pred_result_id: Optional[int] = None
@@ -131,19 +136,21 @@ class TargetMemory:
 
     def no_frame(self, now: float) -> TargetObservation:
         """The camera delivered nothing: the target is lost (fail safe)."""
+        self._tag_hist.clear()
+        self._pose_detail = "no frame"
         self._clear_anchor()
         return self._finish(now, self._obs(now, TargetStatus.TARGET_LOST, "camera frame unavailable"))
 
-    # ---------------------------------------------------------------------- update
     def update(self, *, now: float, frame_size: Tuple[int, int], calibrated: bool, assigned_visible: bool,
                tag_center: Optional[Point], tag_pose_valid: bool, pose_result: Optional[PoseResult],
-               any_tag_visible: bool = False) -> TargetObservation:
+               any_tag_visible: bool = False, frame_id: Optional[int] = None) -> TargetObservation:
         cfg = self._cfg
         res, fresh, age = self._classify_result(now, pose_result)
+        self._pose_detail = "unavailable" if res is None else "stale" if not fresh else ""
         people: Tuple[PersonPose, ...] = (
             tuple(p for p in res.poses if p.confidence >= cfg.min_pose_confidence) if fresh and res else ())
         if assigned_visible and tag_center is not None:
-            self._tag_hist.append((now, tag_center))
+            self._tag_hist.append((now, tag_center, frame_id))
         while self._tag_hist and now - self._tag_hist[0][0] > 2.0 * cfg.max_pose_age_s + 1.0:
             self._tag_hist.popleft()
 
@@ -171,9 +178,9 @@ class TargetMemory:
 
         return self._tag_hidden(now, frame_size, res, fresh, people, any_tag_visible, obs)
 
-    # ------------------------------------------------------------------- tag visible
     def _tag_visible(self, now, frame_size, tag_center, res, people, obs) -> TargetObservation:
         a = self._association(now, frame_size, tag_center, res, people)
+        self._pose_detail = a.kind
         if self._conflict is not None:
             return self._conflict_step(now, frame_size, tag_center, a, obs)
         if a.kind != "ASSOCIATED":
@@ -190,7 +197,7 @@ class TargetMemory:
         reacquired = self._prev_status in (TargetStatus.PERSON_PREDICTED, TargetStatus.TARGET_LOST) and self._ever_verified
         self._set_verified(now, a, center_now, dx, dy)
         if reacquired:
-            self.stats.reacquisitions += 1          # the tag was absent after a verification, and is back
+            self.stats.reacquisitions += 1
         return self._finish(now, obs(TargetStatus.TAG_VERIFIED, "assigned tag is on exactly one person",
                                      person=self._last_person))
 
@@ -201,7 +208,6 @@ class TargetMemory:
         self._last_person = a.person.translated(dx, dy)
         self._ever_verified = True
 
-    # -------------------------------------------------------------- identity conflict
     def _start_conflict(self, now, a: _Assoc, center_now: Point, dx: float, dy: float, obs) -> TargetObservation:
         """Tag reappeared on a person other than the one followed: stop, flag, count, discard the old prediction."""
         self.stats.identity_conflicts += 1
@@ -228,7 +234,7 @@ class TargetMemory:
         center_now = (a.center_pose[0] + dx, a.center_pose[1] + dy)
         person = a.person.translated(dx, dy)
         gate = self._gate(frame_size[0], max(0.0, now - c.t), c.scale)
-        if _dist(center_now, c.center) > gate:                # a different person again: start over on them
+        if _dist(center_now, c.center) > gate:
             c.count, c.center, c.t, c.scale = 0, center_now, now, a.scale or c.scale
             return self._finish(now, obs(
                 TargetStatus.TAG_VISIBLE_PERSON_UNCERTAIN,
@@ -258,22 +264,25 @@ class TargetMemory:
         if self._conflict is not None:
             self._conflict.count = 0
 
-    # --------------------------------------------------------------- association
     def _association(self, now, frame_size, tag_center, res, people) -> _Assoc:
         cached = self._cache
         if cached is not None and cached.frame_id == res.frame_id and cached.kind != "UNALIGNED":
             return cached
         cfg = self._cfg
-        tag_at = self._tag_center_at(res.frame_time, now, tag_center)
-        if tag_at is None:      # not cached: retried next frame
+        self._scores = ()
+        tag_at = self._tag_center_at(res.frame_time, now, tag_center, res.frame_id)
+        if tag_at is None:
             return _Assoc(res.frame_id, "UNALIGNED", "tag observation is not time-aligned with the pose result")
         if not people:
-            a = _Assoc(res.frame_id, "NO_PEOPLE", "no person detected")
+            a = (_Assoc(res.frame_id, "LOW_CONFIDENCE", "torso confidence below threshold") if res.poses
+                 else _Assoc(res.frame_id, "NO_PEOPLE", "no person detected"))
         else:
             r = associate_tag_to_person(tag_at, people, cfg.tag_mount, cfg.association_margin,
                                         cfg.min_landmark_visibility)
+            self._scores = r.scores
             if r.status != AssociationStatus.ASSOCIATED:
-                a = _Assoc(res.frame_id, r.status.value, r.reason, ambiguous=r.status == AssociationStatus.AMBIGUOUS)
+                kind = "INCOMPLETE_TORSO" if r.not_scorable == len(people) else r.status.value
+                a = _Assoc(res.frame_id, kind, r.reason, ambiguous=r.status == AssociationStatus.AMBIGUOUS)
                 if a.ambiguous:
                     self.stats.ambiguous_events += 1
             else:
@@ -283,7 +292,6 @@ class TargetMemory:
                 scale = _torso_length(person, cfg.min_landmark_visibility)
                 a = _Assoc(res.frame_id, "ASSOCIATED", r.reason, person, tag_at, center, box, scale)
                 if self._prev_status == TargetStatus.TAG_VERIFIED and self._anchor is not None:
-                    # Strictly continuous tracking: the associated person may not teleport.
                     dx, dy = tag_center[0] - tag_at[0], tag_center[1] - tag_at[1]
                     moved = _dist((center[0] + dx, center[1] + dy), self._anchor.center)
                     allowed = self._gate(frame_size[0], max(0.0, now - self._anchor.update_t), self._anchor.scale)
@@ -295,20 +303,27 @@ class TargetMemory:
         self._cache = a
         return a
 
-    def _tag_center_at(self, t: float, now: float, current: Point) -> Optional[Point]:
+    def _tag_center_at(self, t: float, now: float, current: Point, frame_id=None) -> Optional[Point]:
         tol = self._cfg.time_sync_tolerance_s
+        self._sync_error = None
+        if frame_id is not None:
+            for stamp, point, index in reversed(self._tag_hist):
+                if index == frame_id and abs(stamp - t) <= tol + _EPS:
+                    self._sync_error = abs(stamp - t)
+                    return point
         best = min(self._tag_hist, key=lambda e: abs(e[0] - t), default=None)
         if best is not None and abs(best[0] - t) <= tol + _EPS:
+            self._sync_error = abs(best[0] - t)
             return best[1]
         if abs(now - t) <= tol + _EPS:   
+            self._sync_error = abs(now - t)
             return current
         return None
 
-    # ------------------------------------------------------------------- tag hidden
     def _tag_hidden(self, now, frame_size, res, fresh, people, any_tag_visible, obs) -> TargetObservation:
         cfg = self._cfg
         in_conflict = self._conflict is not None
-        self._conflict = None                       # the tag is gone
+        self._conflict = None
         expired = self._expire(now)
         if self._anchor is None:
             if in_conflict:
@@ -320,7 +335,7 @@ class TargetMemory:
             return self._finish(now, obs(TargetStatus.TARGET_LOST, why))
 
         anchor = self._anchor
-        if self._prev_status != TargetStatus.PERSON_PREDICTED:     # prediction starts here
+        if self._prev_status != TargetStatus.PERSON_PREDICTED:
             self._pred_person = self._last_person
             self._pred_visible = self._last_person is not None
             self._pred_result_id = self._last_verified_result_id
@@ -367,7 +382,6 @@ class TargetMemory:
                                      person=self._pred_person if self._pred_visible else None,
                                      predicted=True, visible=self._pred_visible))
 
-    # -------------------------------------------------------------------- helpers
     def _gate(self, frame_width: int, dt: float, scale: float) -> float:
         return self._cfg.max_target_speed * frame_width * dt + 0.5 * scale
 
@@ -413,7 +427,10 @@ class TargetMemory:
         else:
             confidence = None
         c = self._conflict
+        matched = self._pose_detail not in ("", "unavailable", "no frame", "stale")
         return TargetObservation(
+            pose_detail=self._pose_detail, sync_error_s=self._sync_error if matched else None,
+            association_scores=self._scores if matched else (),
             status=status, reason=reason, person=person, person_is_predicted=predicted,
             person_visible=visible if predicted else person is not None,
             anchor_bbox=None if self._anchor is None else self._anchor.bbox,

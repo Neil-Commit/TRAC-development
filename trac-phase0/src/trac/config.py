@@ -41,14 +41,12 @@ def _require(condition: bool, message: str) -> None:
     if not condition:
         raise ConfigError(message)
 
-#==============================camera resolution============================
 @dataclass(frozen=True)
 class CameraConfig:
     index: int = 0
     width: int = 1280
     height: int = 720
     disable_autofocus: bool = True
-#===========================================================================
     def validate(self) -> None:
         _check_types(self, "camera")
         _require(self.index >= 0, "camera.index must be >= 0")
@@ -59,6 +57,10 @@ class CameraConfig:
 class TagConfig:
     assigned_id: int = 0
     size_mm: float = 100.0
+    refinement: str = "apriltag"
+    fallback_enabled: bool = False
+    roi_expiry_s: float = 0.30
+    roi_padding_factor: float = 3.0
 
     @property
     def size_m(self) -> float:
@@ -71,6 +73,9 @@ class TagConfig:
             f"tag.assigned_id must be in 0..{APRILTAG_36H11_ID_COUNT - 1} for DICT_APRILTAG_36h11",
         )
         _require(self.size_mm > 0, "tag.size_mm must be positive")
+        _require(self.refinement in ("apriltag", "subpix", "none"), "Unknown tag refinement")
+        _require(0 <= self.roi_expiry_s <= .5, "tag.roi_expiry_s must be 0..0.5")
+        _require(1 <= self.roi_padding_factor <= 6, "tag.roi_padding_factor must be 1..6")
 
 
 @dataclass(frozen=True)
@@ -133,6 +138,7 @@ class NavigationConfig:
     linear_gain: float = 0.8
     angular_gain: float = 1.5
     max_forward_angle_deg: float = 60.0
+    distance_tolerance_m: float = 0.
 
     def validate(self) -> None:
         _check_types(self, "navigation")
@@ -144,6 +150,8 @@ class NavigationConfig:
         _require(self.angle_deadband_deg >= 0, "navigation.angle_deadband_deg must be >= 0")
         _require(self.angle_hysteresis_deg >= 0, "navigation.angle_hysteresis_deg must be >= 0")
         _require(self.distance_hysteresis_m >= 0, "navigation.distance_hysteresis_m must be >= 0")
+        _require(0 <= self.distance_tolerance_m <= self.distance_hysteresis_m,
+                 "navigation.distance_tolerance_m must be within distance hysteresis")
         _require(0 < self.smoothing_alpha <= 1, "navigation.smoothing_alpha must be in (0, 1]")
         _require(self.required_valid_frames >= 1, "navigation.required_valid_frames must be >= 1")
         _require(self.max_linear_mps > 0, "navigation.max_linear_mps must be positive")
@@ -165,7 +173,7 @@ class HumanPoseConfig:
 
     enabled: bool = False
     backend: str = "mediapipe"
-    model_path: str = "models/pose_landmarker_lite.task"   # relative to the project root; never committed
+    model_path: str = "models/pose_landmarker_lite.task"
     max_people: int = 4
     min_pose_confidence: float = 0.5        
     min_landmark_visibility: float = 0.5    
@@ -181,6 +189,17 @@ class HumanPoseConfig:
     time_sync_tolerance_s: float = 0.15     
     stop_on_uncertain_person: bool = True  
     show_diagnostics: bool = True          
+    adaptive_inference: bool = False
+    retry_margin: float = 0.
+    recovery_side_px: int = 0
+    near_distance_m: float = 1.25
+    near_exit_distance_m: float = 1.40
+    near_margin: float = 0.
+    turn_speed_threshold: float = .35
+    turn_margin: float = 0.
+    following_interval_s: float = .18
+    holding_interval_s: float = .25
+    idle_interval_s: float = .40
 
     @property
     def model_file(self) -> Path:
@@ -202,10 +221,50 @@ class HumanPoseConfig:
         _require(0 <= self.inference_interval_s <= 5, "human_pose.inference_interval_s must be in [0, 5]")
         _require(self.inference_max_side_px == 0 or 128 <= self.inference_max_side_px <= 4096,
                  "human_pose.inference_max_side_px must be 0 or 128..4096")
+        _require(0 <= self.retry_margin <= .1, "human_pose.retry_margin must be in [0, 0.1]")
+        _require(self.recovery_side_px == 0 or 128 <= self.recovery_side_px <= 4096,
+                 "human_pose.recovery_side_px must be 0 or 128..4096")
+        _require(0 < self.near_distance_m < self.near_exit_distance_m <= 5,
+                 "Invalid human_pose near-distance hysteresis")
+        _require(0 < self.turn_speed_threshold <= 10, "Invalid human_pose.turn_speed_threshold")
+        _require(0 <= self.turn_margin <= .1, "Invalid human_pose.turn_margin")
+        _require(0 <= self.near_margin <= .1, "Invalid human_pose.near_margin")
         _require(0 < self.max_pose_age_s <= 10, "human_pose.max_pose_age_s must be in (0, 10]")
         _require(0 < self.time_sync_tolerance_s <= 2, "human_pose.time_sync_tolerance_s must be in (0, 2]")
         _require(self.max_pose_age_s >= self.inference_interval_s,
                  "human_pose.max_pose_age_s must be at least inference_interval_s")
+        for field_name in ("following_interval_s", "holding_interval_s", "idle_interval_s"):
+            interval = getattr(self, field_name)
+            _require(0 < interval <= 1, f"human_pose.{field_name} must be in (0, 1]")
+            if self.adaptive_inference:
+                _require(self.inference_interval_s <= interval < self.max_pose_age_s,
+                         f"human_pose.{field_name} must fit between inference interval and pose expiry")
+
+
+@dataclass(frozen=True)
+class TrackingConfig:
+    center_deadband: float = 0.10
+    center_hysteresis: float = 0.03
+    turn_threshold: float = 0.35
+    frame_edge_margin: float = 0.08
+    pose_loss_debounce_s: float = 0.15
+    reacquire_timeout_s: float = 1.0
+    reacquire_max_rps: float = 0.20
+    reacquire_min_confidence: float = 0.70
+    reacquire_gate_scale: float = 0.35
+    reacquire_shape_error: float = 0.20
+
+    def validate(self) -> None:
+        _check_types(self, "tracking")
+        _require(0 < self.center_deadband < self.center_deadband + self.center_hysteresis
+                 < self.turn_threshold < 1, "Invalid image centering thresholds")
+        _require(0 < self.frame_edge_margin < .3, "Invalid frame edge margin")
+        _require(0 <= self.pose_loss_debounce_s <= .5, "Invalid pose debounce")
+        _require(0 < self.reacquire_timeout_s <= 2, "Invalid search timeout")
+        _require(0 < self.reacquire_max_rps <= .3, "Invalid search angular cap")
+        _require(0.7 <= self.reacquire_min_confidence <= 1, "Invalid search confidence")
+        _require(0 < self.reacquire_gate_scale <= .5, "Invalid search displacement gate")
+        _require(0 < self.reacquire_shape_error <= .5, "Invalid search shape gate")
 
 
 @dataclass(frozen=True)
@@ -216,9 +275,10 @@ class AppConfig:
     pose: PoseConfig = field(default_factory=PoseConfig)
     navigation: NavigationConfig = field(default_factory=NavigationConfig)
     human_pose: HumanPoseConfig = field(default_factory=HumanPoseConfig)
+    tracking: TrackingConfig = field(default_factory=TrackingConfig)
 
     def validate(self) -> None:
-        for section in (self.camera, self.tag, self.calibration, self.pose, self.navigation, self.human_pose):
+        for section in (self.camera, self.tag, self.calibration, self.pose, self.navigation, self.human_pose, self.tracking):
             section.validate()
         _require(
             self.navigation.desired_distance_m <= self.pose.max_distance_m,
@@ -253,6 +313,7 @@ def config_from_dict(data: Optional[Mapping[str, Any]]) -> AppConfig:
         pose=_build_section(PoseConfig, data.get("pose"), "pose"),
         navigation=_build_section(NavigationConfig, data.get("navigation"), "navigation"),
         human_pose=_build_section(HumanPoseConfig, data.get("human_pose"), "human_pose"),
+        tracking=_build_section(TrackingConfig, data.get("tracking"), "tracking"),
     )
     cfg.validate()
     return cfg

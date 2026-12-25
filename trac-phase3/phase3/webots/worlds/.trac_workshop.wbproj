@@ -8,3 +8,4 @@ orthographicViewHeight: 1
 textFiles: -1
 consoles: Console:All:All
 renderingDevicePerspectives: TRAC simulated caddy:camera;1;0.433333;0;0.649162
+renderingDevicePerspectives: TRAC:camera;1;0.420833;0;0

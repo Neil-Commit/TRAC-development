@@ -6,7 +6,7 @@ Phase0 for the thesis prototype TRAC, a person-followign robotic tool carrier. T
 on a computer (not exclusive to raspberry pi) with a camera, detect the AprilTag, estimate location of user,
 show the navigational decision TRAC *would* make
 
-> **Visual simulation only.**
+> **Adapter for supervisor.**
 
 ## What Phase 0 does
 
@@ -20,7 +20,6 @@ show the navigational decision TRAC *would* make
 ## Setup
 
 Dependencies: `opencv-python` (>= 4.7, for the `ArucoDetector` API), `numpy`, `PyYAML`, `Pillow`.
-Use the regular `opencv-python` package, not `-headless`, because the app opens a window.
 
 ## Limitations
 
@@ -33,6 +32,6 @@ Use the regular `opencv-python` package, not `-headless`, because the app opens 
 - Calibration is valid only for the same camera, focus, and resolution. Recalibrate if you change them hehe
 - Control uses distance and bearing only, with no model of the robot's dynamics
 
-## Future integration points
+## Phase 0.1 tracking states
 
-- Phase 1 - Mic Commands (done pending integration on phase 3)
+The person-aware pipeline now uses explicit verification, pose-invalid, bounded tag-reacquisition, lost/ambiguous and distance-hold states. Image centering inhibits forward motion before the tag reaches the frame edge. 
