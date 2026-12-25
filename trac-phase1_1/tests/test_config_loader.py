@@ -25,7 +25,7 @@ def test_shipped_config_holds_every_adjustable_value(config):
     assert s.command.timeout_s == 4.0 and s.command.use_grammar is True
     assert s.evaluation.target_accuracy_percent == 90 and "recorded workshop noise" in s.evaluation.false_wake_conditions
     assert s.logging.directory.name == "logs" and s.logging.save_debug_audio is False
-    assert len(config.commands.commands) == 7 and config.tool_status.compartments["CHASSIS"].present == 8
+    assert len(config.commands.commands) == 8 and config.tool_status.compartments["CHASSIS"].present == 8
 
 
 def test_normalize_phrase():

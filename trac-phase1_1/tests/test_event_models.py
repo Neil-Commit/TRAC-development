@@ -12,7 +12,7 @@ TS = "2026-11-08T14:03:22.418+08:00"
 def test_intent_ids_match_the_specification():
     assert [i.value for i in Intent] == [
         "FOLLOW_REQUEST", "SAFE_STOP_REQUEST", "SELECT_ENGINE_TOOLS", "SELECT_CHASSIS_TOOLS",
-        "SELECT_ELECTRICAL_TOOLS", "QUERY_TOOL_STATUS", "CANCEL_PENDING_ACTION"]
+        "SELECT_ELECTRICAL_TOOLS", "QUERY_TOOL_STATUS", "CANCEL_PENDING_ACTION", "CLOSE_COMPARTMENT"]
 
 
 def test_simulated_and_listening_states_match_the_specification():

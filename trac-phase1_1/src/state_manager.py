@@ -52,7 +52,7 @@ class StateManager:
         elif intent in _SELECT_INTENTS:
             comp = self._tool_status.compartments[spec.compartment]
             new = StateSnapshot(SystemState.ACCESS_PENDING, comp, False, cur.stop_latched)
-        elif intent == Intent.CANCEL_PENDING_ACTION:
+        elif intent in (Intent.CANCEL_PENDING_ACTION, Intent.CLOSE_COMPARTMENT):
             state = SystemState.PAUSED if cur.stop_latched else SystemState.STANDBY
             new = StateSnapshot(state, None, False, cur.stop_latched)
         elif intent == Intent.QUERY_TOOL_STATUS:

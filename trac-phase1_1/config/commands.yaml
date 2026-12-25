@@ -1,7 +1,3 @@
-# TRAC Phase 1.1 approved commands.
-# Pwede pa mag-dagdag here 
-
-
 messages:
   not_recognized: "Command not recognized. Please try again."
   timeout: "No command heard. Returning to wake-word listening."
@@ -38,7 +34,7 @@ commands:
   - intent: QUERY_TOOL_STATUS
     command_phrase: "tool status"
     display_phrase: "TRAC, tool status"
-    simulated_output: "{tool_status_report}"   # fromsimulated_tool_status.yaml
+    simulated_output: "{tool_status_report}"
 
 
   - intent: CANCEL_PENDING_ACTION
@@ -46,3 +42,7 @@ commands:
     display_phrase: "TRAC, cancel"
     simulated_output: "Pending request cancelled"
 
+  - intent: CLOSE_COMPARTMENT
+    command_phrase: "close drawer"
+    display_phrase: "TRAC, close drawer"
+    simulated_output: "Drawer closure requested. Waiting for Phase 3 confirmation."

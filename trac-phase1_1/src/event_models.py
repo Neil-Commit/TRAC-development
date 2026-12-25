@@ -24,6 +24,7 @@ class Intent(str, Enum):
     SELECT_ELECTRICAL_TOOLS = "SELECT_ELECTRICAL_TOOLS"
     QUERY_TOOL_STATUS = "QUERY_TOOL_STATUS"
     CANCEL_PENDING_ACTION = "CANCEL_PENDING_ACTION"
+    CLOSE_COMPARTMENT = "CLOSE_COMPARTMENT"
 
 
 class SystemState(str, Enum):
@@ -58,11 +59,11 @@ class CommandKind(str, Enum):
 class Tone(str, Enum):
     """Semantic colour used by the dashboard (kept free of any GUI code)."""
 
-    BLUE = "blue"      #=======listening for the wake word
-    YELLOW = "yellow"  #=======wake word detected
-    GREEN = "green"    #=======valid command accepted
-    RED = "red"        #=======stop request, invalid command, or timeout
-    GRAY = "gray"      #=======standby, cooldown, or microphone unavailable
+    BLUE = "blue"
+    YELLOW = "yellow"
+    GREEN = "green"
+    RED = "red"
+    GRAY = "gray"
 
 
 def now_iso() -> str:
@@ -128,7 +129,7 @@ def tone_for_state(state: SystemState) -> Tone:
         return Tone.GRAY
     if state == SystemState.PAUSED:
         return Tone.RED
-    return Tone.YELLOW  # 
+    return Tone.YELLOW
 
 
 def tone_for_event(event: CommandEvent) -> Tone:

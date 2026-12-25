@@ -7,7 +7,7 @@ COMMANDS = [
     ("follow", Intent.FOLLOW_REQUEST), ("stop", Intent.SAFE_STOP_REQUEST),
     ("engine tools", Intent.SELECT_ENGINE_TOOLS), ("chassis tools", Intent.SELECT_CHASSIS_TOOLS),
     ("electrical tools", Intent.SELECT_ELECTRICAL_TOOLS), ("tool status", Intent.QUERY_TOOL_STATUS),
-    ("cancel", Intent.CANCEL_PENDING_ACTION),
+    ("cancel", Intent.CANCEL_PENDING_ACTION), ("close drawer", Intent.CLOSE_COMPARTMENT),
 ]
 
 
@@ -23,7 +23,7 @@ def test_each_approved_command_maps_to_its_intent(mapper, phrase, intent):
 
 
 @pytest.mark.parametrize("phrase", [
-    "", "   ", None, "hello world", "TRAC", "track follow", "trac stop",         # the wake word is NOT part of a command
+    "", "   ", None, "hello world", "TRAC", "track follow", "trac stop",
     "follow me", "please stop", "stop engine", "engine", "tools", "status", "tool", "follow stop",
     "[unk]", "engine [unk] tools", "open the compartment", "chassis tool", "electric tools",
 ])

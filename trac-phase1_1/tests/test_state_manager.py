@@ -99,3 +99,12 @@ def test_tool_status_without_selection_reports_all_compartments(state_manager):
 def test_reset_returns_to_standby(state_manager):
     state_manager.apply(Intent.SAFE_STOP_REQUEST)
     assert state_manager.reset().state == SystemState.STANDBY
+
+
+def test_close_request_clears_selection_without_rearming(state_manager):
+    state_manager.apply(Intent.SAFE_STOP_REQUEST)
+    state_manager.apply(Intent.SELECT_ENGINE_TOOLS)
+    result = state_manager.apply(Intent.CLOSE_COMPARTMENT)
+    assert result.snapshot.selected_compartment is None
+    assert not result.snapshot.follow_requested and result.snapshot.stop_latched
+    assert "requested" in result.response_text

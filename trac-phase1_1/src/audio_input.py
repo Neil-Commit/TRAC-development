@@ -40,7 +40,7 @@ def _load_sounddevice() -> Any:
     except ImportError as exc:
         raise AudioError("The 'sounddevice' package is not installed. "
                          "Run: pip install -r requirements.txt") from exc
-    except OSError as exc:  #missing portaudio 
+    except OSError as exc:
         raise AudioError(f"PortAudio could not be loaded ({exc}). On Debian/Ubuntu run: "
                          "sudo apt install libportaudio2") from exc
     return sd
@@ -125,7 +125,9 @@ class AudioCapture:
     """Keeps one input stream open and queues every processed block on ``chunks``."""
 
     def __init__(self, sample_rate: int = SAMPLE_RATE, block_ms: int = 100,
-                 processor: Optional[AudioProcessor] = None, sd_module: Any = None):
+                 processor: Optional[AudioProcessor] = None, sd_module: Any = None,
+                 *, timed_blocks: int = 0):
+        self._timed = timed_blocks
         self._rate = sample_rate
         self._block = int(sample_rate * block_ms / 1000)
         self._processor: AudioProcessor = processor or PassthroughProcessor()
@@ -135,11 +137,10 @@ class AudioCapture:
         self._last_callback = 0.0
         self._error = ""
         self._device: Optional[AudioDevice] = None
-        self.chunks: "queue.Queue[bytes]" = queue.Queue(maxsize=MAX_QUEUED_CHUNKS)
+        self.chunks: "queue.Queue[bytes]" = queue.Queue(maxsize=timed_blocks or MAX_QUEUED_CHUNKS)
         self.dropped_chunks = 0
         self.generation = 0    
 
-    #======================================================================== stream
     def open(self, device: AudioDevice) -> None:
         """Open (or reopen) a microphone. Raises AudioError with an actionable message."""
         self.close()
@@ -184,11 +185,22 @@ class AudioCapture:
         self._last_callback = time.monotonic()
         self._level = rms_to_level(pcm16_rms(data))
         try:
-            self.chunks.put_nowait(self._processor.process(data))
+            block = self._processor.process(data)
+            if self._timed:
+                if status:
+                    self.dropped_chunks += 1
+                    return
+                delay = getattr(time_info, "currentTime", 0.) - getattr(time_info, "inputBufferAdcTime", 0.)
+                if not math.isfinite(delay) or delay < 0:
+                    self.dropped_chunks += 1
+                    return
+                stamp = self._last_callback - (delay or self._block / self._rate)
+                self.chunks.put_nowait((stamp, block))
+            else:
+                self.chunks.put_nowait(block)
         except queue.Full:
-            self.dropped_chunks += 1   # consumer stalled; keep the callback fast
+            self.dropped_chunks += 1
 
-    #======================================================================== status
     @property
     def level(self) -> float:
         return self._level

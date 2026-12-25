@@ -5,7 +5,7 @@ on a computer (not exclusive to raspberry pi) with a microphone to always listen
 TRAC, then wait and listen for a pre-defined command like a voice assistant to show the voice command 
 feature to be implemented in TRAC
 
-> **Visual report simulation only.**
+> **Adapter for supervisor**
 
 ## What Phase 1.1 does
 
@@ -14,6 +14,8 @@ feature to be implemented in TRAC
 - Maps commands to structured system intents
 - Simulates robot state transitions
 - Logs every interaction, test trial, and false-wake event to structured CSV files
+
+> **OUTDATED TABLE THIS IS ONLY FOR TESTING**
 
 | Say after the wake word | Intent | Simulated result | State |
 |---|---|---|---|
@@ -24,6 +26,7 @@ feature to be implemented in TRAC
 | "electrical tools" | `SELECT_ELECTRICAL_TOOLS` | Electrical Service compartment selected. | `ACCESS_PENDING` |
 | "tool status" | `QUERY_TOOL_STATUS` | Pretend there is tools rn | unchanged |
 | "cancel" | `CANCEL_PENDING_ACTION` | Pending request cancelled. | `PAUSED` if a stop was requested, else `STANDBY` |
+| "close drawer" | `CLOSE_COMPARTMENT` | Closure requested. Phase 3 confirms movement. | `PAUSED` if a stop was requested, else `STANDBY` |
 
 ## Setup
 
@@ -31,13 +34,9 @@ feature to be implemented in TRAC
 python scripts/download_model.py       # small English Vosk model (~40 MB) into models/
 ```
 
-Manual alternative: download `vosk-model-small-en-us-0.15` from https://alphacephei.com/vosk/models, unzip, and place
-the folder at `models/vosk-model-small-en-us-0.15`. After this everything runs offline.
-
 ## Limitations
 
 - "Track" is an ordinary English word, so expect some false-positive in conversation
-  Raise `cooldown_ms`/`debounce_ms`, set `use_partial_results: false`
 - The wake stage keeps a speech recognizer running continuously -> which uses some CPU/battery.
-- No noise suppression
+- No noise suppression... YET
 - Hot-plug detection is best-effort
