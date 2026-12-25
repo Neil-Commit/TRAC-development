@@ -1,0 +1,22 @@
+{
+  "input": "picamera2",
+  "actuator": "simulated",
+  "audio": "microphone",
+  "microphone": "",
+  "execution": "process",
+  "preview": false,
+  "strict_rearm": true,
+  "camera_width": 640,
+  "camera_height": 480,
+  "camera_fps": 15,
+  "lens_position": 1.0,
+  "pi_calibration": "config/pi-wide-640x480.json",
+  "pose_settings": {
+    "inference_interval_s": 0.2,
+    "inference_max_side_px": 480,
+    "max_people": 2
+  },
+  "access": "disabled",
+  "serial_port": "",
+  "audio_max_age_s": 0.45
+}

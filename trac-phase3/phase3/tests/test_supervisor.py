@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from dataclasses import replace
 import pytest
-from trac_phase3.contracts import (Intent, TrackingObservation, VoiceIntent, ObstacleObservation,
+from trac_phase3.contracts import (Intent, TrackingObservation, VoiceIntent, ObstacleObservation, DrawerFeedback,
                                    WorkerEvent, State, WorkerHealth, ActuatorCommand)
 from trac_phase3.arbiter import DecisionEngine
 from trac_phase3.event_bus import EventBus
@@ -34,10 +34,14 @@ def health(t=10., restart=0):
     return {k: WorkerHealth(State.HEALTHY, t, restarts=restart) for k in ("tracking", "voice")}
 
 
+def workshop(now):
+    return DrawerFeedback(now, supported=False)
+
+
 def armed():
     engine = DecisionEngine(load_config(), {"tracking": .6, "voice": 1.5})
-    assert not engine.decide([track()], health(), {}, True, 10.).motion_authorized
-    d = engine.decide([say(Intent.FOLLOW)], health(), {}, True, 10.1)
+    assert not engine.decide([track()], health(), {}, True, 10., workshop(10.)).motion_authorized
+    d = engine.decide([say(Intent.FOLLOW)], health(), {}, True, 10.1, workshop(10.1))
     assert (d.forward_mps, d.turn_rps) == (.2, .1)
     return engine
 
@@ -48,9 +52,9 @@ def stopped(d):
 
 def test_starts_stopped_and_follow_needs_valid_track():
     engine = DecisionEngine(load_config(), {"tracking": .6, "voice": 1.5})
-    stopped(engine.decide([say(Intent.FOLLOW)], health(), {}, True, 10.1))
-    stopped(engine.decide([track()], health(), {}, True, 10.2))
-    assert engine.decide([say(Intent.FOLLOW, 10.3)], health(), {}, True, 10.3).motion_authorized
+    stopped(engine.decide([say(Intent.FOLLOW)], health(), {}, True, 10.1, workshop(10.1)))
+    stopped(engine.decide([track()], health(), {}, True, 10.2, workshop(10.2)))
+    assert engine.decide([say(Intent.FOLLOW, 10.3)], health(), {}, True, 10.3, workshop(10.3)).motion_authorized
 
 
 @pytest.mark.parametrize("cause", ["stop", "disconnect", "emergency", "stale", "restart", "fault", "voice"])
@@ -62,24 +66,24 @@ def test_disarm_and_no_auto_resume(cause):
     engine.state.emergency = cause == "emergency"
     events = [say(Intent.STOP), say(Intent.FOLLOW)] if cause == "stop" else []
     stopped(engine.decide(events, h, {"tracking": "failed"} if cause == "fault" else {},
-                          cause != "disconnect", 10.7 if cause == "stale" else 10.2))
+                          cause != "disconnect", 10.7 if cause == "stale" else 10.2, workshop(10.2)))
     engine.state.emergency = False
-    stopped(engine.decide([track(11.)], health(11.), {}, True, 11.))
-    assert engine.decide([say(Intent.FOLLOW, 11.1)], health(11.), {}, True, 11.1).motion_authorized
+    stopped(engine.decide([track(11.)], health(11.), {}, True, 11., workshop(11.)))
+    assert engine.decide([say(Intent.FOLLOW, 11.1)], health(11.), {}, True, 11.1, workshop(11.1)).motion_authorized
 
 
 def test_pose_expires_while_tracking_sample_still_fresh():
-    stopped(armed().decide([], health(), {}, True, 10.51))
+    stopped(armed().decide([], health(), {}, True, 10.51, workshop(10.51)))
 
 
 def test_compartment_lock_and_query():
     engine = armed()
-    assert engine.decide([say(Intent.QUERY_STATUS)], health(), {}, True, 10.2).motion_authorized
-    d = engine.decide([say(Intent.OPEN_ENGINE, 10.21)], health(), {}, True, 10.22)
+    assert engine.decide([say(Intent.QUERY_STATUS)], health(), {}, True, 10.2, workshop(10.2)).motion_authorized
+    d = engine.decide([say(Intent.OPEN_ENGINE, 10.21)], health(), {}, True, 10.22, workshop(10.22))
     stopped(d)
     assert d.compartment == "ENGINE"
-    stopped(engine.decide([say(Intent.FOLLOW, 10.23)], health(), {}, True, 10.24))
-    assert not engine.decide([say(Intent.CANCEL)], health(), {}, True, 10.25).compartment
+    stopped(engine.decide([say(Intent.FOLLOW, 10.23)], health(), {}, True, 10.24, workshop(10.24)))
+    assert not engine.decide([say(Intent.CANCEL)], health(), {}, True, 10.25, workshop(10.25)).compartment
 
 
 def test_diff_drive_conversion_and_bad_geometry():
@@ -145,8 +149,8 @@ def test_conflict_with_counted_navigation_frame():
     r.target.conflict_progress = (2, 5)
     obs = normalize(r, 10.1, .5, 0)
     assert obs.reason == "identity conflict 2/5" and not obs.valid
-    stopped(engine.decide([WorkerEvent("tracking", 2, 10., obs)], health(), {}, True, 10.1))
-    assert engine.decide([track(10.2)], health(), {}, True, 10.2).motion_authorized
+    stopped(engine.decide([WorkerEvent("tracking", 2, 10., obs)], health(), {}, True, 10.1, workshop(10.1)))
+    assert engine.decide([track(10.2)], health(), {}, True, 10.2, workshop(10.2)).motion_authorized
 
 
 def test_real_pipeline_conflict_resumes_on_fifth_frame():
@@ -155,7 +159,7 @@ def test_real_pipeline_conflict_resumes_on_fifth_frame():
     obs = [normalize(r, r.frame_time, .5, 0) for r in frames]
     assert [o.conflict_progress for o in obs] == [(i, 5) for i in range(1, 5)] + [None]
     assert [o.valid for o in obs] == [False] * 4 + [True]
-    assert obs[-1].suggested_forward_mps > 0
+    assert obs[-1].suggested_forward_mps == 0 and obs[-1].suggested_turn_rps < 0
 
 
 def test_lidar_clear_block_expire():
@@ -163,11 +167,11 @@ def test_lidar_clear_block_expire():
     h = dict(health(), lidar=WorkerHealth(State.HEALTHY, 10.))
     def scan(d):
         return WorkerEvent("lidar", 1, 10., ObstacleObservation(False, d))
-    stopped(engine.decide([track(), scan(1.)], h, {}, True, 10.))
-    assert engine.decide([say(Intent.FOLLOW)], h, {}, True, 10.1).motion_authorized
-    stopped(engine.decide([scan(.45)], h, {}, True, 10.2))
-    assert engine.decide([scan(.46)], h, {}, True, 10.3).motion_authorized
-    stopped(engine.decide([track(10.5)], h, {}, True, 10.51))
+    stopped(engine.decide([track(), scan(1.)], h, {}, True, 10., workshop(10.)))
+    assert engine.decide([say(Intent.FOLLOW)], h, {}, True, 10.1, workshop(10.1)).motion_authorized
+    stopped(engine.decide([scan(.45)], h, {}, True, 10.2, workshop(10.2)))
+    assert engine.decide([scan(.46)], h, {}, True, 10.3, workshop(10.3)).motion_authorized
+    stopped(engine.decide([track(10.5)], h, {}, True, 10.51, workshop(10.51)))
 
 
 def test_latest_fifo_and_overflow_fault():
@@ -218,7 +222,7 @@ def test_lidar_veto_and_stale_recovery():
             events.append(say(Intent.FOLLOW, t))
         if send_scan:
             events.append(WorkerEvent("lidar", 1, t, ObstacleObservation(veto, 2.)))
-        return engine.decide(events, h, {}, True, t)
+        return engine.decide(events, h, {}, True, t, workshop(t))
     stopped(cycle(10., send_scan=False))
     stopped(cycle(10.1))
     assert cycle(10.2, follow=True).motion_authorized

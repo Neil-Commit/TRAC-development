@@ -1,0 +1,9 @@
+# Use the OS Picamera2/libcamera bindings and a single OpenCV provider.
+# Check ARM64 wheel availability with the target Python before installing.
+numpy>=1.24,<2
+opencv-contrib-python>=4.8,<4.12
+PyYAML>=6
+mediapipe==0.10.18
+vosk>=0.3
+sounddevice>=0.4
+pyserial>=3.5

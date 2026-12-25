@@ -1,0 +1,656 @@
+#VRML_SIM R2025a utf8
+WorldInfo { basicTimeStep 32 coordinateSystem "ENU" }
+Viewpoint { orientation 0.061588 0.235543 -0.96991 0.526648 position -2.12 1.19 0.79 fieldOfView 0.86 }
+Background { skyColor [ 0.65 0.71 0.75 ] }
+DirectionalLight { direction 0.6 -0.45 -1 intensity 1 ambientIntensity 0.65 castShadows TRUE }
+Solid { translation 0 0 -0.025 name "fixture 0" children [ Pose { translation 0 0 0  children [ Shape { appearance PBRAppearance { baseColor 0.36 0.38 0.40 metalness 0 roughness 0.8 } geometry Box { size 12 8 0.05 } } ] } ] boundingObject Box { size 12 8 0.05 } }
+Solid { translation 1 -2 0.45 name "fixture 1" children [ Pose { translation 0 0 0  children [ Shape { appearance PBRAppearance { baseColor 0.68 0.25 0.06 metalness 0 roughness 0.8 } geometry Box { size 2 0.65 0.9 } } ] } ] boundingObject Box { size 2 0.65 0.9 } }
+Solid { translation 1 -2 0.93 name "fixture 2" children [ Pose { translation 0 0 0  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.18 0.20 metalness 0 roughness 0.8 } geometry Box { size 2.1 0.72 0.06 } } ] } ] boundingObject Box { size 2.1 0.72 0.06 } }
+Solid { translation 3 1.8 0.75 name "fixture 3" children [ Pose { translation 0 0 0  children [ Shape { appearance PBRAppearance { baseColor 0.13 0.32 0.46 metalness 0 roughness 0.8 } geometry Box { size 0.7 0.9 1.5 } } ] } ] boundingObject Box { size 0.7 0.9 1.5 } }
+DEF BACK_WALL Solid { translation 4.8 0 1.5 name "fixture 4" children [ Pose { translation 0 0 0  children [ Shape { appearance PBRAppearance { baseColor 0.67 0.69 0.70 metalness 0 roughness 0.8 } geometry Box { size 0.08 8 3 } } ] } ] boundingObject Box { size 0.08 8 3 } }
+DEF TRAC Robot {
+  translation 0 0 0.001
+  name "TRAC"
+  model "TRAC cabinet"
+  supervisor TRUE
+  controller "trac_bridge"
+  children [
+    DEF CABINET_BODY Pose {
+      rotation 0 0 1 3.141592653589793
+      children [
+    Shape {
+      appearance DEF RED PBRAppearance { baseColor 0.935 0.143 0.041 roughness 0.46 metalness 0.09 }
+      geometry IndexedFaceSet {
+        coord Coordinate { point [
+          -0.29 0.178 0.102,
+          0.302 0.178 0.102,
+          0.302 0.178 0.115,
+          0.193 0.178 0.538,
+          0.18 0.178 0.552,
+          -0.276 0.178 0.552,
+          -0.29 0.178 0.538,
+          -0.29 0.21 0.102,
+          0.302 0.21 0.102,
+          0.302 0.21 0.115,
+          0.193 0.21 0.538,
+          0.18 0.21 0.552,
+          -0.276 0.21 0.552,
+          -0.29 0.21 0.538
+        ] }
+        coordIndex [
+          0 1 2 3 4 5 6 -1,
+          13 12 11 10 9 8 7 -1,
+          0 7 8 1 -1,
+          1 8 9 2 -1,
+          2 9 10 3 -1,
+          3 10 11 4 -1,
+          4 11 12 5 -1,
+          5 12 13 6 -1,
+          6 13 7 0 -1
+        ]
+      }
+    }
+    Shape {
+      appearance USE RED
+      geometry IndexedFaceSet {
+        coord Coordinate { point [
+          -0.29 -0.21 0.102,
+          0.302 -0.21 0.102,
+          0.302 -0.21 0.115,
+          0.193 -0.21 0.538,
+          0.18 -0.21 0.552,
+          -0.276 -0.21 0.552,
+          -0.29 -0.21 0.538,
+          -0.29 -0.178 0.102,
+          0.302 -0.178 0.102,
+          0.302 -0.178 0.115,
+          0.193 -0.178 0.538,
+          0.18 -0.178 0.552,
+          -0.276 -0.178 0.552,
+          -0.29 -0.178 0.538
+        ] }
+        coordIndex [
+          0 1 2 3 4 5 6 -1,
+          13 12 11 10 9 8 7 -1,
+          0 7 8 1 -1,
+          1 8 9 2 -1,
+          2 9 10 3 -1,
+          3 10 11 4 -1,
+          4 11 12 5 -1,
+          5 12 13 6 -1,
+          6 13 7 0 -1
+        ]
+      }
+    }
+    Pose { translation -0.06325 0 0.544 children [ Shape { appearance USE RED geometry Box { size 0.4185 0.356 0.016 } } ] }
+    Pose { translation -0.283 0 0.536 children [ Shape { appearance USE RED geometry Box { size 0.014 0.356 0.011 } } ] }
+    Pose { translation 0.002 0 0.124 children [ Shape { appearance USE RED geometry Box { size 0.58 0.36 0.044 } } ] }
+    Pose { translation 0.105 0 0.339 children [ Shape { appearance DEF BLACK PBRAppearance { baseColor 0.054 0.056 0.062 roughness 0.65 metalness 0 } geometry Box { size 0.026 0.36 0.39 } } ] }
+    Pose { translation 0.004 0 0.099 children [ Shape { appearance USE BLACK geometry Box { size 0.591 0.413 0.018 } } ] }
+    Pose { translation 0.309 0 0.098 children [ Shape { appearance DEF RUBBER PBRAppearance { baseColor 0.046 0.045 0.049 roughness 0.85 metalness 0 } geometry Box { size 0.056 0.445 0.016 } } ] }
+    Pose { translation 0.332 0 0.107 children [ Shape { appearance DEF LIP PBRAppearance { baseColor 0.48 0.493 0.508 roughness 0.43 metalness 0.48 } geometry Box { size 0.009 0.429 0.004 } } ] }
+    Pose { translation -0.084 -0.176 0.338 children [ Shape { appearance DEF DARK_RED PBRAppearance { baseColor 0.55 0.073 0.023 roughness 0.54 metalness 0.05 } geometry Box { size 0.399 0.004 0.393 } } ] }
+    Pose { translation -0.062 -0.2075 0.111 children [ Shape { appearance USE BLACK geometry Box { size 0.44 0.006 0.005 } } ] }
+    Pose { translation 0 -0.215 0.102 children [ Shape { appearance USE BLACK geometry Box { size 0.091 0.021 0.061 } } ] }
+    Pose { translation -0.084 0.176 0.338 children [ Shape { appearance USE DARK_RED geometry Box { size 0.399 0.004 0.393 } } ] }
+    Pose { translation -0.062 0.2075 0.111 children [ Shape { appearance USE BLACK geometry Box { size 0.44 0.006 0.005 } } ] }
+    Pose { translation 0 0.215 0.102 children [ Shape { appearance USE BLACK geometry Box { size 0.091 0.021 0.061 } } ] }
+    Pose { translation -0.091 0 0.151 children [ Shape { appearance USE BLACK geometry Box { size 0.39 0.353 0.004 } } ] }
+    Pose { translation -0.091 0 0.279 children [ Shape { appearance USE BLACK geometry Box { size 0.39 0.353 0.004 } } ] }
+    Pose { translation -0.091 0 0.407 children [ Shape { appearance USE BLACK geometry Box { size 0.39 0.353 0.004 } } ] }
+    Pose { translation -0.091 0 0.535 children [ Shape { appearance USE BLACK geometry Box { size 0.39 0.353 0.004 } } ] }
+    Shape {
+      appearance USE RED
+      geometry IndexedFaceSet {
+        coord Coordinate { point [
+          0.267 -0.178 0.107,
+          0.302 -0.178 0.107,
+          0.302 -0.178 0.115,
+          0.193 -0.178 0.538,
+          0.18 -0.178 0.552,
+          0.146 -0.178 0.552,
+          0.267 0.178 0.107,
+          0.302 0.178 0.107,
+          0.302 0.178 0.115,
+          0.193 0.178 0.538,
+          0.18 0.178 0.552,
+          0.146 0.178 0.552
+        ] }
+        coordIndex [
+          0 1 2 3 4 5 -1,
+          11 10 9 8 7 6 -1,
+          0 6 7 1 -1,
+          1 7 8 2 -1,
+          2 8 9 3 -1,
+          3 9 10 4 -1,
+          4 10 11 5 -1,
+          5 11 6 0 -1
+        ]
+      }
+    }
+    Pose { translation 0.25 0 0.317 rotation 0 1 0 -0.252197 children [
+      Pose { translation 0.001 0 0 rotation 0 0 1 1.570796 children [
+        Shape {
+          appearance USE DARK_RED
+          geometry IndexedFaceSet {
+            coord Coordinate { point [
+              -0.169 -0.0045 -0.1785,
+              0.169 -0.0045 -0.1785,
+              0.178 -0.0045 -0.1695,
+              0.178 -0.0045 0.1695,
+              0.169 -0.0045 0.1785,
+              -0.169 -0.0045 0.1785,
+              -0.178 -0.0045 0.1695,
+              -0.178 -0.0045 -0.1695,
+              -0.169 0.0045 -0.1785,
+              0.169 0.0045 -0.1785,
+              0.178 0.0045 -0.1695,
+              0.178 0.0045 0.1695,
+              0.169 0.0045 0.1785,
+              -0.169 0.0045 0.1785,
+              -0.178 0.0045 0.1695,
+              -0.178 0.0045 -0.1695
+            ] }
+            coordIndex [
+              0 1 2 3 4 5 6 7 -1,
+              15 14 13 12 11 10 9 8 -1,
+              0 8 9 1 -1,
+              1 9 10 2 -1,
+              2 10 11 3 -1,
+              3 11 12 4 -1,
+              4 12 13 5 -1,
+              5 13 14 6 -1,
+              6 14 15 7 -1,
+              7 15 8 0 -1
+            ]
+          }
+        }
+      ] }
+      Pose { translation 0.006 0 0 rotation 0 0 1 1.570796 children [
+        Shape {
+          appearance USE BLACK
+          geometry IndexedFaceSet {
+            coord Coordinate { point [
+              -0.1655 -0.0045 -0.1745,
+              0.1655 -0.0045 -0.1745,
+              0.1735 -0.0045 -0.1665,
+              0.1735 -0.0045 0.1665,
+              0.1655 -0.0045 0.1745,
+              -0.1655 -0.0045 0.1745,
+              -0.1735 -0.0045 0.1665,
+              -0.1735 -0.0045 -0.1665,
+              -0.1655 0.0045 -0.1745,
+              0.1655 0.0045 -0.1745,
+              0.1735 0.0045 -0.1665,
+              0.1735 0.0045 0.1665,
+              0.1655 0.0045 0.1745,
+              -0.1655 0.0045 0.1745,
+              -0.1735 0.0045 0.1665,
+              -0.1735 0.0045 -0.1665
+            ] }
+            coordIndex [
+              0 1 2 3 4 5 6 7 -1,
+              15 14 13 12 11 10 9 8 -1,
+              0 8 9 1 -1,
+              1 9 10 2 -1,
+              2 10 11 3 -1,
+              3 11 12 4 -1,
+              4 12 13 5 -1,
+              5 13 14 6 -1,
+              6 14 15 7 -1,
+              7 15 8 0 -1
+            ]
+          }
+        }
+      ] }
+      Pose { translation 0.012 0 0 rotation 0 0 1 1.570796 children [
+        Shape {
+          appearance DEF CHARCOAL PBRAppearance { baseColor 0.11 0.109 0.113 roughness 0.49 metalness 0.13 }
+          geometry IndexedFaceSet {
+            coord Coordinate { point [
+              -0.155 -0.0025 -0.163,
+              0.155 -0.0025 -0.163,
+              0.162 -0.0025 -0.156,
+              0.162 -0.0025 0.156,
+              0.155 -0.0025 0.163,
+              -0.155 -0.0025 0.163,
+              -0.162 -0.0025 0.156,
+              -0.162 -0.0025 -0.156,
+              -0.155 0.0025 -0.163,
+              0.155 0.0025 -0.163,
+              0.162 0.0025 -0.156,
+              0.162 0.0025 0.156,
+              0.155 0.0025 0.163,
+              -0.155 0.0025 0.163,
+              -0.162 0.0025 0.156,
+              -0.162 0.0025 -0.156
+            ] }
+            coordIndex [
+              0 1 2 3 4 5 6 7 -1,
+              15 14 13 12 11 10 9 8 -1,
+              0 8 9 1 -1,
+              1 9 10 2 -1,
+              2 10 11 3 -1,
+              3 11 12 4 -1,
+              4 12 13 5 -1,
+              5 13 14 6 -1,
+              6 14 15 7 -1,
+              7 15 8 0 -1
+            ]
+          }
+        }
+      ] }
+      Pose { translation 0.016 0 0.099 children [ Shape { appearance USE BLACK geometry Box { size 0.009 0.136 0.042 } } ] }
+      Pose { translation 0.036 0 0.102 children [ Shape { appearance DEF ALLOY PBRAppearance { baseColor 0.85 0.854 0.86 roughness 0.33 metalness 0.34 } geometry Box { size 0.012 0.108 0.012 } } ] }
+      Pose { translation 0.025 -0.051 0.102 children [ Shape { appearance USE LIP geometry Box { size 0.022 0.01 0.012 } } ] }
+      Pose { translation 0.016 -0.115 -0.157 rotation 1 0 0 1.570796 children [ Shape { appearance DEF HUB PBRAppearance { baseColor 0.213 0.215 0.23 roughness 0.4 metalness 0.43 } geometry Cylinder { radius 0.009 height 0.057 subdivision 40 } } ] }
+      Pose { translation 0.016 -0.115 0.139 rotation 0 1 0 1.570796 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.004 height 0.004 subdivision 40 } } ] }
+      Pose { translation 0.025 0.051 0.102 children [ Shape { appearance USE LIP geometry Box { size 0.022 0.01 0.012 } } ] }
+      Pose { translation 0.016 0.115 -0.157 rotation 1 0 0 1.570796 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.009 height 0.057 subdivision 40 } } ] }
+      Pose { translation 0.016 0.115 0.139 rotation 0 1 0 1.570796 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.004 height 0.004 subdivision 40 } } ] }
+    ] }
+    DEF TOP_DRAWER Pose { translation -0.29 0 0.471 children [
+      DEF TRAY Group {
+        children [
+        Pose { translation 0.185 0 -0.052 children [ Shape { appearance USE BLACK geometry Box { size 0.344 0.322 0.009 } } ] }
+        Pose { translation 0.351 0 -0.009 children [ Shape { appearance USE CHARCOAL geometry Box { size 0.009 0.322 0.094 } } ] }
+        Pose { translation 0.18 -0.161 -0.009 children [ Shape { appearance USE CHARCOAL geometry Box { size 0.35 0.008 0.094 } } ] }
+        Pose { translation 0.18 -0.166 -0.032 children [ Shape { appearance USE HUB geometry Box { size 0.333 0.003 0.014 } } ] }
+        Pose { translation 0.18 -0.161 0.04 children [ Shape { appearance USE HUB geometry Box { size 0.352 0.01 0.004 } } ] }
+        Pose { translation 0.18 0.161 -0.009 children [ Shape { appearance USE CHARCOAL geometry Box { size 0.35 0.008 0.094 } } ] }
+        Pose { translation 0.18 0.166 -0.032 children [ Shape { appearance USE HUB geometry Box { size 0.333 0.003 0.014 } } ] }
+        Pose { translation 0.18 0.161 0.04 children [ Shape { appearance USE HUB geometry Box { size 0.352 0.01 0.004 } } ] }
+        Pose { translation 0.004 0 0 rotation 0 0 1 1.570796 children [
+          Shape {
+            appearance USE BLACK
+            geometry IndexedFaceSet {
+              coord Coordinate { point [
+                -0.1745 -0.0055 -0.062,
+                0.1745 -0.0055 -0.062,
+                0.1775 -0.0055 -0.059,
+                0.1775 -0.0055 0.059,
+                0.1745 -0.0055 0.062,
+                -0.1745 -0.0055 0.062,
+                -0.1775 -0.0055 0.059,
+                -0.1775 -0.0055 -0.059,
+                -0.1745 0.0055 -0.062,
+                0.1745 0.0055 -0.062,
+                0.1775 0.0055 -0.059,
+                0.1775 0.0055 0.059,
+                0.1745 0.0055 0.062,
+                -0.1745 0.0055 0.062,
+                -0.1775 0.0055 0.059,
+                -0.1775 0.0055 -0.059
+              ] }
+              coordIndex [
+                0 1 2 3 4 5 6 7 -1,
+                15 14 13 12 11 10 9 8 -1,
+                0 8 9 1 -1,
+                1 9 10 2 -1,
+                2 10 11 3 -1,
+                3 11 12 4 -1,
+                4 12 13 5 -1,
+                5 13 14 6 -1,
+                6 14 15 7 -1,
+                7 15 8 0 -1
+              ]
+            }
+          }
+        ] }
+        Pose { translation -0.003 0 0 rotation 0 0 1 1.570796 children [
+          Shape {
+            appearance USE CHARCOAL
+            geometry IndexedFaceSet {
+              coord Coordinate { point [
+                -0.172 -0.0045 -0.06,
+                0.172 -0.0045 -0.06,
+                0.175 -0.0045 -0.057,
+                0.175 -0.0045 0.057,
+                0.172 -0.0045 0.06,
+                -0.172 -0.0045 0.06,
+                -0.175 -0.0045 0.057,
+                -0.175 -0.0045 -0.057,
+                -0.172 0.0045 -0.06,
+                0.172 0.0045 -0.06,
+                0.175 0.0045 -0.057,
+                0.175 0.0045 0.057,
+                0.172 0.0045 0.06,
+                -0.172 0.0045 0.06,
+                -0.175 0.0045 0.057,
+                -0.175 0.0045 -0.057
+              ] }
+              coordIndex [
+                0 1 2 3 4 5 6 7 -1,
+                15 14 13 12 11 10 9 8 -1,
+                0 8 9 1 -1,
+                1 9 10 2 -1,
+                2 10 11 3 -1,
+                3 11 12 4 -1,
+                4 12 13 5 -1,
+                5 13 14 6 -1,
+                6 14 15 7 -1,
+                7 15 8 0 -1
+              ]
+            }
+          }
+        ] }
+        Pose { translation -0.012 0 0.028 children [ Shape { appearance USE BLACK geometry Box { size 0.012 0.338 0.016 } } ] }
+        Pose { translation -0.015 0 0.047 children [ Shape { appearance USE ALLOY geometry Box { size 0.016 0.351 0.026 } } ] }
+        Pose { translation -0.022 0 0.033 children [ Shape { appearance USE LIP geometry Box { size 0.004 0.349 0.003 } } ] }
+        Pose { translation -0.024 -0.155 0.047 rotation 0 1 0 1.570796 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.0065 height 0.003 subdivision 40 } } ] }
+        ]
+      }
+      Pose { translation -0.026 -0.155 0.047 rotation 0 1 0 1.570796 children [ Shape { appearance DEF TOP_DRAWER_LIGHT PBRAppearance { baseColor 0.15 0.59 0.11 roughness 0.3 metalness 0.2 emissiveColor 0.065 0.34 0.01 } geometry Cylinder { radius 0.0049 height 0.002 subdivision 40 } } ] }
+      Pose { translation -0.009 0 -0.009 rotation 0 0 1 1.570796 children [
+        Shape {
+          appearance USE LIP
+          geometry IndexedFaceSet {
+            coord Coordinate { point [
+              -0.0695 -0.002 -0.0295,
+              0.0695 -0.002 -0.0295,
+              0.0725 -0.002 -0.0265,
+              0.0725 -0.002 0.0265,
+              0.0695 -0.002 0.0295,
+              -0.0695 -0.002 0.0295,
+              -0.0725 -0.002 0.0265,
+              -0.0725 -0.002 -0.0265,
+              -0.0695 0.002 -0.0295,
+              0.0695 0.002 -0.0295,
+              0.0725 0.002 -0.0265,
+              0.0725 0.002 0.0265,
+              0.0695 0.002 0.0295,
+              -0.0695 0.002 0.0295,
+              -0.0725 0.002 0.0265,
+              -0.0725 0.002 -0.0265
+            ] }
+            coordIndex [
+              0 1 2 3 4 5 6 7 -1,
+              15 14 13 12 11 10 9 8 -1,
+              0 8 9 1 -1,
+              1 9 10 2 -1,
+              2 10 11 3 -1,
+              3 11 12 4 -1,
+              4 12 13 5 -1,
+              5 13 14 6 -1,
+              6 14 15 7 -1,
+              7 15 8 0 -1
+            ]
+          }
+        }
+      ] }
+      Pose { translation -0.0115 0 -0.009 rotation 0 0 1 1.570796 children [
+        Shape {
+          appearance USE ALLOY
+          geometry IndexedFaceSet {
+            coord Coordinate { point [
+              -0.068 -0.001 -0.027,
+              0.068 -0.001 -0.027,
+              0.07 -0.001 -0.025,
+              0.07 -0.001 0.025,
+              0.068 -0.001 0.027,
+              -0.068 -0.001 0.027,
+              -0.07 -0.001 0.025,
+              -0.07 -0.001 -0.025,
+              -0.068 0.001 -0.027,
+              0.068 0.001 -0.027,
+              0.07 0.001 -0.025,
+              0.07 0.001 0.025,
+              0.068 0.001 0.027,
+              -0.068 0.001 0.027,
+              -0.07 0.001 0.025,
+              -0.07 0.001 -0.025
+            ] }
+            coordIndex [
+              0 1 2 3 4 5 6 7 -1,
+              15 14 13 12 11 10 9 8 -1,
+              0 8 9 1 -1,
+              1 9 10 2 -1,
+              2 10 11 3 -1,
+              3 11 12 4 -1,
+              4 12 13 5 -1,
+              5 13 14 6 -1,
+              6 14 15 7 -1,
+              7 15 8 0 -1
+            ]
+          }
+        }
+      ] }
+      Pose { translation -0.013 0.043 0.002 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.024 0.0055 } } ] }
+      Pose { translation -0.013 0.043 -0.009 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.006 0.026 } } ] }
+      Pose { translation -0.013 0.025 -0.009 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.0058 0.026 } } ] }
+      Pose { translation -0.013 0.016 0.0015 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.018 0.005 } } ] }
+      Pose { translation -0.013 0.006 -0.004 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.005 0.012 } } ] }
+      Pose { translation -0.013 0.016 -0.0088 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.018 0.005 } } ] }
+      Pose { translation -0.013 0.01 -0.015 rotation 1 0 0 -0.7 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.006 0.016 } } ] }
+      Pose { translation -0.013 -0.012 -0.008 rotation 1 0 0 0.34 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.006 0.027 } } ] }
+      Pose { translation -0.013 -0.021 -0.008 rotation 1 0 0 -0.34 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.006 0.027 } } ] }
+      Pose { translation -0.013 -0.0165 -0.012 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.015 0.005 } } ] }
+      Pose { translation -0.013 -0.035 -0.009 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.0058 0.025 } } ] }
+      Pose { translation -0.013 -0.045 0.0015 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.02 0.005 } } ] }
+      Pose { translation -0.013 -0.045 -0.0195 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.02 0.005 } } ] }
+      Pose { translation -0.013 -0.054 -0.001 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.005 0.007 } } ] }
+      Pose { translation -0.013 -0.054 -0.017 children [ Shape { appearance USE BLACK geometry Box { size 0.002 0.005 0.007 } } ] }
+    ] }
+    DEF MIDDLE_DRAWER Pose { translation -0.29 0 0.343 children [
+      USE TRAY
+      Pose { translation -0.026 -0.155 0.047 rotation 0 1 0 1.570796 children [ Shape { appearance DEF MIDDLE_DRAWER_LIGHT PBRAppearance { baseColor 0.15 0.59 0.11 roughness 0.3 metalness 0.2 emissiveColor 0.065 0.34 0.01 } geometry Cylinder { radius 0.0049 height 0.002 subdivision 40 } } ] }
+    ] }
+    DEF BOTTOM_DRAWER Pose { translation -0.29 0 0.215 children [
+      USE TRAY
+      Pose { translation -0.026 -0.155 0.047 rotation 0 1 0 1.570796 children [ Shape { appearance DEF BOTTOM_DRAWER_LIGHT PBRAppearance { baseColor 0.15 0.59 0.11 roughness 0.3 metalness 0.2 emissiveColor 0.065 0.34 0.01 } geometry Cylinder { radius 0.0049 height 0.002 subdivision 40 } } ] }
+    ] }
+    Pose { translation -0.072 0 0.556 children [ Shape { appearance USE BLACK geometry Box { size 0.305 0.329 0.011 } } ] }
+    Pose { translation -0.072 0 0.562 children [ Shape { appearance USE CHARCOAL geometry Box { size 0.29 0.312 0.003 } } ] }
+    Pose { translation -0.057 -0.099 0.57 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.043 height 0.014 subdivision 40 } } ] }
+    Pose { translation -0.057 -0.099 0.596 children [ Shape { appearance DEF AMBER PBRAppearance { baseColor 0.83 0.337 0.035 roughness 0.31 metalness 0.05 emissiveColor 0.11 0.028 0.001 } geometry Cylinder { radius 0.036 height 0.045 subdivision 40 } } ] }
+    Pose { translation -0.057 -0.099 0.619 children [ Shape { appearance USE AMBER geometry Cylinder { radius 0.033 height 0.003 subdivision 40 } } ] }
+    Pose { translation -0.204 -0.14 0.564 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.003 height 0.002 subdivision 40 } } ] }
+    Pose { translation 0.058 -0.14 0.564 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.003 height 0.002 subdivision 40 } } ] }
+    Pose { translation -0.057 0.099 0.57 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.043 height 0.014 subdivision 40 } } ] }
+    Pose { translation -0.057 0.099 0.596 children [ Shape { appearance USE AMBER geometry Cylinder { radius 0.036 height 0.045 subdivision 40 } } ] }
+    Pose { translation -0.057 0.099 0.619 children [ Shape { appearance USE AMBER geometry Cylinder { radius 0.033 height 0.003 subdivision 40 } } ] }
+    Pose { translation -0.204 0.14 0.564 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.003 height 0.002 subdivision 40 } } ] }
+    Pose { translation 0.058 0.14 0.564 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.003 height 0.002 subdivision 40 } } ] }
+    Pose { translation -0.125 0 0.568 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.032 height 0.012 subdivision 40 } } ] }
+    Pose { translation -0.125 0 0.58 children [ Shape { appearance DEF BUTTON PBRAppearance { baseColor 0.82 0.028 0.012 roughness 0.39 metalness 0 } geometry Cylinder { radius 0.026 height 0.019 subdivision 40 } } ] }
+      ]
+    }
+    Pose { translation 0.153 0 0.557 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.027 height 0.017 subdivision 40 } } ] }
+    Pose { translation 0.153 0 0.579 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.016 height 0.031 subdivision 40 } } ] }
+    Pose { translation 0.153 0 0.768 children [ Shape { appearance USE ALLOY geometry Cylinder { radius 0.0105 height 0.367 subdivision 40 } } ] }
+    Pose { translation 0.153 0 0.955 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.014 height 0.026 subdivision 40 } } ] }
+    Pose { translation 0.177 0 0.975 children [ Shape { appearance USE BLACK geometry Box { size 0.074 0.027 0.017 } } ] }
+    Pose { translation 0.201 0 0.98 rotation 1 0 0 1.570796 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.016 height 0.048 subdivision 40 } } ] }
+    Pose { translation 0.209 0 1 rotation 0 0 1 1.570796 children [
+      Shape {
+        appearance USE BLACK
+        geometry IndexedFaceSet {
+          coord Coordinate { point [
+            -0.031 -0.0415 -0.024,
+            0.031 -0.0415 -0.024,
+            0.038 -0.0415 -0.017,
+            0.038 -0.0415 0.017,
+            0.031 -0.0415 0.024,
+            -0.031 -0.0415 0.024,
+            -0.038 -0.0415 0.017,
+            -0.038 -0.0415 -0.017,
+            -0.031 0.0415 -0.024,
+            0.031 0.0415 -0.024,
+            0.038 0.0415 -0.017,
+            0.038 0.0415 0.017,
+            0.031 0.0415 0.024,
+            -0.031 0.0415 0.024,
+            -0.038 0.0415 0.017,
+            -0.038 0.0415 -0.017
+          ] }
+          coordIndex [
+            0 1 2 3 4 5 6 7 -1,
+            15 14 13 12 11 10 9 8 -1,
+            0 8 9 1 -1,
+            1 9 10 2 -1,
+            2 10 11 3 -1,
+            3 11 12 4 -1,
+            4 12 13 5 -1,
+            5 13 14 6 -1,
+            6 14 15 7 -1,
+            7 15 8 0 -1
+          ]
+        }
+      }
+    ] }
+    Pose { translation 0.25 0 1 rotation 0 0 1 1.570796 children [
+      Shape {
+        appearance USE CHARCOAL
+        geometry IndexedFaceSet {
+          coord Coordinate { point [
+            -0.03 -0.0035 -0.022,
+            0.03 -0.0035 -0.022,
+            0.036 -0.0035 -0.016,
+            0.036 -0.0035 0.016,
+            0.03 -0.0035 0.022,
+            -0.03 -0.0035 0.022,
+            -0.036 -0.0035 0.016,
+            -0.036 -0.0035 -0.016,
+            -0.03 0.0035 -0.022,
+            0.03 0.0035 -0.022,
+            0.036 0.0035 -0.016,
+            0.036 0.0035 0.016,
+            0.03 0.0035 0.022,
+            -0.03 0.0035 0.022,
+            -0.036 0.0035 0.016,
+            -0.036 0.0035 -0.016
+          ] }
+          coordIndex [
+            0 1 2 3 4 5 6 7 -1,
+            15 14 13 12 11 10 9 8 -1,
+            0 8 9 1 -1,
+            1 9 10 2 -1,
+            2 10 11 3 -1,
+            3 11 12 4 -1,
+            4 12 13 5 -1,
+            5 13 14 6 -1,
+            6 14 15 7 -1,
+            7 15 8 0 -1
+          ]
+        }
+      }
+    ] }
+    DEF CAMERA_BOARD Pose { translation 0.28 0 1 children [
+      Pose { translation -0.019 0 0 children [ Shape { appearance USE BLACK geometry Box { size 0.0132 0.020 0.018 } } ] }
+      Pose { translation -0.0116 0 0 children [ Shape { appearance PBRAppearance { baseColor 0.018 0.32 0.14 roughness 0.7 metalness 0 } geometry Box { size 0.0016 0.025 0.024 } } ] }
+      Pose { translation -0.008 0 0 children [ Shape { appearance USE BLACK geometry Box { size 0.0056 0.014 0.014 } } ] }
+      Pose { translation -0.003 0 0 rotation 0 1 0 1.570796 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.006 height 0.0044 subdivision 40 } } ] }
+      Pose { translation -0.0004 0 0 rotation 0 1 0 1.570796 children [ Shape { appearance DEF GLASS PBRAppearance { baseColor 0.028 0.062 0.082 roughness 0.18 metalness 0.25 } geometry Cylinder { radius 0.005 height 0.0008 subdivision 40 } } ] }
+    ] }
+    Pose { translation 0.254 -0.027 1.01 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.59 0.11 } geometry Cylinder { radius 0.002 height 0.003 subdivision 40 } } ] }
+    Pose { translation -0.23 0 0.089 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.053 height 0.029 subdivision 40 } } ] }
+    Pose { translation -0.23 0 0.072 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.046 height 0.009 subdivision 40 } } ] }
+    Pose { translation 0.23 0 0.089 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.053 height 0.029 subdivision 40 } } ] }
+    Pose { translation 0.23 0 0.072 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.046 height 0.009 subdivision 40 } } ] }
+    DEF MOUNT Camera { translation 0.28 0 1.0 name "camera" width 1280 height 720 fieldOfView 1.4 near 0.05 far 10 }
+    HingeJoint {
+      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 0.24 0.10 }
+      device [ RotationalMotor { name "left wheel motor" maxVelocity 10 maxTorque 25 } ]
+      endPoint Solid {
+        name "left wheel"
+        translation 0 0.24 0.10
+        rotation 1 0 0 1.570796
+        children [
+          DEF WHEEL Group {
+            children [
+            Pose { translation 0 0 0 children [ Shape { appearance USE RUBBER geometry Cylinder { radius 0.1 height 0.042 subdivision 64 } } ] }
+            Pose { translation 0 0 0 children [ Shape { appearance DEF TIRE PBRAppearance { baseColor 0.076 0.074 0.08 roughness 0.81 metalness 0 } geometry Cylinder { radius 0.096 height 0.049 subdivision 64 } } ] }
+            Pose { translation 0 0 -0.025 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.087 height 0.006 subdivision 64 } } ] }
+            Pose { translation 0 0 -0.028 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.079 height 0.004 subdivision 64 } } ] }
+            Pose { translation 0 0 -0.031 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.074 height 0.005 subdivision 64 } } ] }
+            Pose { translation 0 0 -0.034 children [ Shape { appearance USE CHARCOAL geometry Cylinder { radius 0.065 height 0.003 subdivision 64 } } ] }
+            Pose { translation 0 0 -0.036 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.022 height 0.006 subdivision 40 } } ] }
+            Pose { translation 0 0 -0.04 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.012 height 0.003 subdivision 40 } } ] }
+            Pose { translation 0 0.041 -0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation 0.038993 0.01267 -0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation 0.024099 -0.03317 -0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation -0.024099 -0.033169 -0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation -0.038993 0.01267 -0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation 0 0 0.025 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.087 height 0.006 subdivision 64 } } ] }
+            Pose { translation 0 0 0.028 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.079 height 0.004 subdivision 64 } } ] }
+            Pose { translation 0 0 0.031 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.074 height 0.005 subdivision 64 } } ] }
+            Pose { translation 0 0 0.034 children [ Shape { appearance USE CHARCOAL geometry Cylinder { radius 0.065 height 0.003 subdivision 64 } } ] }
+            Pose { translation 0 0 0.036 children [ Shape { appearance USE HUB geometry Cylinder { radius 0.022 height 0.006 subdivision 40 } } ] }
+            Pose { translation 0 0 0.04 children [ Shape { appearance USE BLACK geometry Cylinder { radius 0.012 height 0.003 subdivision 40 } } ] }
+            Pose { translation 0 0.041 0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation 0.038993 0.01267 0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation 0.024099 -0.03317 0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation -0.024099 -0.033169 0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            Pose { translation -0.038993 0.01267 0.036 children [ Shape { appearance USE LIP geometry Cylinder { radius 0.0035 height 0.002 subdivision 12 } } ] }
+            ]
+          }
+        ]
+        boundingObject Cylinder { radius 0.10 height 0.045 }
+        physics Physics { density -1 mass 0.8 }
+      }
+    }
+    HingeJoint {
+      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 -0.24 0.10 }
+      device [ RotationalMotor { name "right wheel motor" maxVelocity 10 maxTorque 25 } ]
+      endPoint Solid {
+        name "right wheel"
+        translation 0 -0.24 0.10
+        rotation 1 0 0 1.570796
+        children [ USE WHEEL ]
+        boundingObject Cylinder { radius 0.10 height 0.045 }
+        physics Physics { density -1 mass 0.8 }
+      }
+    }
+    BallJoint {
+      jointParameters BallJointParameters { anchor -0.23 0 0.045 }
+      endPoint Solid { translation -0.23 0 0.045 name "caster -0.23"
+        children [ Shape { appearance USE RUBBER geometry Sphere { radius 0.045 } } ]
+        boundingObject Sphere { radius 0.045 }
+        physics Physics { density -1 mass 0.2 }
+      }
+    }
+    BallJoint {
+      jointParameters BallJointParameters { anchor 0.23 0 0.045 }
+      endPoint Solid { translation 0.23 0 0.045 name "caster 0.23"
+        children [ Shape { appearance USE RUBBER geometry Sphere { radius 0.045 } } ]
+        boundingObject Sphere { radius 0.045 }
+        physics Physics { density -1 mass 0.2 }
+      }
+    }
+  ]
+  boundingObject Pose { translation 0 0 0.39 children [ Box { size 0.60 0.42 0.5 } ] }
+  physics Physics { density -1 mass 22 }
+}
+DEF MECHANIC Pose {
+  translation 2.35 0 0
+  children [
+    Pose { translation 0 0 1.20  children [ Shape { appearance PBRAppearance { baseColor 0.08 0.24 0.50 metalness 0 roughness 0.8 } geometry Box { size 0.25 0.39 0.58 } } ] }
+    Pose { translation 0 0 1.65  children [ Shape { appearance PBRAppearance { baseColor 0.78 0.5 0.32 metalness 0 roughness 0.8 } geometry Capsule { radius 0.115 height 0.06 } } ] }
+    Pose { translation 0 0 1.5  children [ Shape { appearance PBRAppearance { baseColor 0.78 0.5 0.32 metalness 0 roughness 0.8 } geometry Cylinder { height 0.15 radius 0.07 } } ] }
+    Pose { translation 0 -0.107 0.49  children [ Shape { appearance PBRAppearance { baseColor 0.055 0.09 0.14 metalness 0 roughness 0.8 } geometry Capsule { height 0.78 radius 0.096 } } ] }
+    Pose { translation -0.04 -0.107 0.06  children [ Shape { appearance PBRAppearance { baseColor 0.04 0.04 0.04 metalness 0 roughness 0.8 } geometry Box { size 0.28 0.16 0.12 } } ] }
+    Pose { translation 0 -0.282 1.175 rotation 1 0 0 -0.14 children [ Shape { appearance PBRAppearance { baseColor 0.08 0.24 0.50 metalness 0 roughness 0.8 } geometry Capsule { radius 0.071 height 0.51 } } ] }
+    Pose { translation 0 -0.327 0.85  children [ Shape { appearance PBRAppearance { baseColor 0.78 0.5 0.32 metalness 0 roughness 0.8 } geometry Sphere { radius 0.063 } } ] }
+    Pose { translation -0.11 -0.043 1.68  children [ Shape { appearance PBRAppearance { baseColor 0.03 0.03 0.03 metalness 0 roughness 0.8 } geometry Sphere { radius 0.012 } } ] }
+    Pose { translation 0 0.107 0.49  children [ Shape { appearance PBRAppearance { baseColor 0.055 0.09 0.14 metalness 0 roughness 0.8 } geometry Capsule { height 0.78 radius 0.096 } } ] }
+    Pose { translation -0.04 0.107 0.06  children [ Shape { appearance PBRAppearance { baseColor 0.04 0.04 0.04 metalness 0 roughness 0.8 } geometry Box { size 0.28 0.16 0.12 } } ] }
+    Pose { translation 0 0.282 1.175 rotation 1 0 0 0.14 children [ Shape { appearance PBRAppearance { baseColor 0.08 0.24 0.50 metalness 0 roughness 0.8 } geometry Capsule { radius 0.071 height 0.51 } } ] }
+    Pose { translation 0 0.327 0.85  children [ Shape { appearance PBRAppearance { baseColor 0.78 0.5 0.32 metalness 0 roughness 0.8 } geometry Sphere { radius 0.063 } } ] }
+    Pose { translation -0.11 0.043 1.68  children [ Shape { appearance PBRAppearance { baseColor 0.03 0.03 0.03 metalness 0 roughness 0.8 } geometry Sphere { radius 0.012 } } ] }
+    Pose { translation -0.129 0 1.17  children [ Shape { appearance PBRAppearance { baseColor 1 1 1 metalness 0 roughness 0.8 } geometry Box { size 0.006 0.145 0.145 } } ] }
+    DEF MECHANIC_TAG Pose {
+      translation -0.134 0 1.17
+      children [
+        Shape {
+          appearance PBRAppearance { metalness 0 roughness 1 baseColorMap ImageTexture { url [ "../textures/tag36h11_id000_100mm.png" ] filtering 0 } }
+          geometry IndexedFaceSet {
+            coord Coordinate { point [ 0 0.0501 -0.0501, 0 -0.0501 -0.0501, 0 -0.0501 0.0501, 0 0.0501 0.0501 ] }
+            texCoord TextureCoordinate { point [ 0 0, 1 0, 1 1, 0 1 ] }
+            coordIndex [ 0 1 2 3 -1 ]
+            texCoordIndex [ 0 1 2 3 -1 ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -31,4 +31,7 @@ def render(frame, result, nav):
                                f"Tag {result.pose.distance_m:.2f} m" if result.pose else "Tag range unavailable")):
         cv2.putText(img, label, (5, 187 + 17*i), cv2.FONT_HERSHEY_SIMPLEX, 0.45,
                     ((0, 220, 255), (60, 60, 255), (80, 255, 80))[i], 1, cv2.LINE_AA)
+    if result.tracking is not None:
+        from trac.tracking_display import overlay
+        overlay(img, result)
     return cv2.imencode(".ppm", img)[1].tobytes()

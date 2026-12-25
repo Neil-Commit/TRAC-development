@@ -1,6 +1,6 @@
 from collections import deque
 from threading import Lock
-from .contracts import (VERSION, Intent, WorkerEvent, WorkerHealth, State, TrackingObservation,
+from .contracts import (VERSION, OPEN_REQUESTS, Intent, WorkerEvent, WorkerHealth, State, TrackingObservation,
                         VoiceIntent, ObstacleObservation, bounded, number)
 
 
@@ -10,7 +10,7 @@ def valid_payload(p):
                 and all(type(n) is int and n >= 0 for n in (p.restarts, p.sequence))
                 and isinstance(p.error, str) and len(p.error) <= 1024)
     if isinstance(p, VoiceIntent):
-        return (isinstance(p.intent, Intent) and p.compartment in (None, "ENGINE", "CHASSIS", "ELECTRICAL")
+        return (isinstance(p.intent, Intent) and p.compartment == OPEN_REQUESTS.get(p.intent)
                 and all(isinstance(x, str) and len(x) <= 2048 for x in (p.report, p.transcript_summary)))
     if isinstance(p, ObstacleObservation):
         return type(p.stop_required) is bool and number(p.closest_distance_m) and p.closest_distance_m >= 0
@@ -18,12 +18,25 @@ def valid_payload(p):
         return False
     progress = p.conflict_progress
     return (all(type(x) is bool for x in (p.tag_visible, p.person_verified, p.identity_conflict,
-                                          p.person_changed, p.ambiguous, p.valid))
+                                          p.person_changed, p.ambiguous, p.valid, p.stable_tag_pose))
             and (p.tag_id is None or type(p.tag_id) is int and 0 <= p.tag_id < 587)
             and (progress is None or isinstance(progress, tuple) and len(progress) == 2
                  and all(type(n) is int for n in progress) and 0 <= progress[0] <= progress[1] > 0)
             and all(x is None or number(x) for x in (p.distance_m, p.angle_deg))
             and all(isinstance(x, str) and len(x) <= 1024 for x in (p.reason, p.status))
+            and p.tracking_state in ("", "TAG_AND_POSE_VALID", "TAG_VISIBLE_POSE_INVALID",
+                                     "TAG_LOST_POSE_REACQUIRE", "TARGET_LOST_OR_AMBIGUOUS", "DISTANCE_HOLD")
+            and type(p.reacquire_authorized) is bool and type(p.person_visible) is bool
+            and type(p.num_people) is int and 0 <= p.num_people <= 10
+            and type(p.bridge_session) is int and 0 <= p.bridge_session < 2**32
+            and (p.capture_pose is None or isinstance(p.capture_pose, tuple)
+                 and len(p.capture_pose) == 3 and all(number(v) for v in p.capture_pose))
+            and (p.reference_tag_id is None or type(p.reference_tag_id) is int and 0 <= p.reference_tag_id <= 586)
+            and number(p.reacquire_expires) and len(p.events) <= 9
+            and all(isinstance(e, tuple) and len(e) == 4 and isinstance(e[0],str)
+                    and type(e[1]) is int and e[1] >= 0
+                    and all(number(v) and v >= 0 for v in e[2:]) for e in p.events)
+            and all(x is None or number(x) for x in (p.association_confidence,p.tag_center_x,p.center_error))
             and number(p.pose_expires) and bounded(p.suggested_forward_mps, p.suggested_turn_rps))
 
 

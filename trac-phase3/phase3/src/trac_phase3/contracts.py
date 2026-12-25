@@ -15,6 +15,73 @@ class Intent(str, Enum):
     OPEN_ELECTRICAL = "SELECT_ELECTRICAL_TOOLS"
     QUERY_STATUS = "QUERY_TOOL_STATUS"
     CANCEL = "CANCEL_PENDING_ACTION"
+    CLOSE = "CLOSE_COMPARTMENT"
+
+
+OPEN_REQUESTS = {Intent.OPEN_ENGINE: "ENGINE", Intent.OPEN_CHASSIS: "CHASSIS",
+                 Intent.OPEN_ELECTRICAL: "ELECTRICAL"}
+COMPARTMENTS = tuple(OPEN_REQUESTS.values())
+
+
+class DrawerAction(str, Enum):
+    HOLD = "HOLD"
+    OPEN = "OPEN"
+    CLOSE = "CLOSE"
+
+
+@dataclass(frozen=True)
+class DrawerCommand:
+    action: DrawerAction = DrawerAction.HOLD
+    compartment: str = ""
+    action_id: int = 0
+    target_m: float = 0.
+
+
+HOLD = DrawerCommand()
+
+
+@dataclass(frozen=True)
+class DrawerFeedback:
+    timestamp: float
+    positions: tuple[float, float, float] = (0., 0., 0.)
+    stationary: bool = False
+    applied_id: int = 0
+    fault: bool = False
+    supported: bool = True
+    yaw_rad: float | None = None
+    position_xy: tuple[float, float] | None = None
+    bridge_session: int = 0
+
+
+@dataclass(frozen=True)
+class CompartmentSensor:
+    name: str
+    capability: str
+    closed: bool | None = None
+    angle_deg: float | None = None
+    extension_m: float | None = None
+
+
+@dataclass(frozen=True)
+class ActuatorFeedback:
+    timestamp: float
+    session: int
+    acknowledged: int
+    bench: bool
+    enabled: bool
+    stationary: bool | None = None
+    fault: bool = False
+    emergency: bool = False
+    ir_blocked: bool | None = None
+    sensors: tuple[CompartmentSensor, ...] = ()
+
+
+@dataclass(frozen=True)
+class DrawerStatus:
+    name: str
+    state: str
+    percent: int | None
+
 
 
 class State(str, Enum):
@@ -51,13 +118,33 @@ class TrackingObservation:
     status: str
     ambiguous: bool
     pose_expires: float
+    pose_ms: float = 0.
+    pose_completed: int = 0
+    pose_dropped: int = 0
+    frame_seq: int = 0
+    processing_ms: float = 0.
+    tracking_state: str = ""
+    reference_tag_id: int | None = None
+    reacquire_authorized: bool = False
+    reacquire_expires: float = 0.
+    person_visible: bool = False
+    num_people: int = 0
+    association_confidence: float | None = None
+    tag_center_x: float | None = None
+    center_error: float | None = None
+    center_deadband: float = 0.
+    turn_threshold: float = 0.
+    events: tuple = ()
+    stable_tag_pose: bool = False
+    capture_pose: tuple[float, float, float] | None = None
+    bridge_session: int = 0
 
 
 @dataclass(frozen=True)
 class VoiceIntent:
     intent: Intent
     compartment: str | None = None
-    transcript_summary: str = ""  # Approved command label only
+    transcript_summary: str = ""
     report: str = ""
 
 
@@ -77,6 +164,29 @@ class WorkerEvent:
 
 
 @dataclass(frozen=True)
+class LastObservedPosition:
+    tag_id: int
+    captured: float
+    x_m: float
+    y_m: float
+    range_m: float
+    bearing_deg: float
+
+
+@dataclass(frozen=True)
+class RecoveryProgress:
+    outcome: str
+    cause: str
+    leg: int
+    travel_deg: float
+    start_deg: float | None
+    target_deg: float | None
+    remaining_s: float | None
+    pauses: int
+    fresh_frames: int
+
+
+@dataclass(frozen=True)
 class SupervisorDecision:
     decision_id: int
     motion_authorized: bool
@@ -86,6 +196,12 @@ class SupervisorDecision:
     blocking_sources: tuple[str, ...]
     compartment: str
     expires: float
+    drawer: DrawerCommand = HOLD
+    drawers: tuple[DrawerStatus, ...] = ()
+    recovery: str = ""
+    scan_not_before: float | None = None
+    last_observed_position: LastObservedPosition | None = None
+    recovery_progress: RecoveryProgress | None = None
 
 
 @dataclass(frozen=True)
@@ -94,10 +210,14 @@ class ActuatorCommand:
     forward_mps: float
     turn_rps: float
     expires: float
+    drawer: DrawerCommand = HOLD
 
     @classmethod
     def from_decision(cls, d):
-        if not d.motion_authorized or d.blocking_sources:
+        # Wheel inhibition during compartment access must still allow a leased drawer action.
+        if d.drawer != HOLD and not d.motion_authorized and not (d.forward_mps or d.turn_rps):
+            return cls(d.decision_id, 0., 0., d.expires, d.drawer)
+        if d.drawer != HOLD or not d.motion_authorized or d.blocking_sources:
             return cls(d.decision_id, 0., 0., d.expires)
         return cls(d.decision_id, d.forward_mps, d.turn_rps, d.expires)
 

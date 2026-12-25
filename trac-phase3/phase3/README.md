@@ -1,60 +1,35 @@
 # TRAC Phase 3: Webots robot supervisor simulation
 
+OpenCV AprilTag and MediaPipe Pose provide the following baseline. See [person detector diagnostics](docs/camera_migration.md) for the optional OpenCV DNN comparison.
+
 Phase 3 connects the existing Phase 0.1 tracking pipeline and Phase 1.1 offline voice recognizer through a fail-closed supervisor. The supervisor is the only source of movement commands. The Webots controller starts with zero wheel speed and stops on stale commands, disconnects, invalid commands, or bridge errors. The microphone remains a real local microphone. The rendered Webots camera image is the only tracking input; the moving mannequin's simulator position is not read by tracking.
 
 
-## Contents
+## Phase 0.1 tracking refinement
 
-- `webots/worlds/trac_workshop.wbt`: caddy, virtual camera, wheeled chassis, moving mannequin with AprilTag ID 0, and workshop objects.
-- `webots/controllers/trac_bridge/trac_bridge.py`: Webots camera transport and supervisor-only wheel actuation.
-- `src/trac_phase3/arbiter.py`: fail-closed follow, stop, worker-health, stale tracking, and simulated compartment policy.
-- `src/trac_phase3/service.py`: local supervisor dashboard and per-worker process terminals.
-- `src/trac_phase3/runtime.py` starts and monitors the workers. The dashboard reads its decisions.
-- `config/supervisor.json` sets the phase folders, camera parameters and tracking limits.
-- `config/workers.yaml` selects the worker adapters and simulated output.
+The assigned tag and its associated pose are both required for forward motion. Current tag pixels govern centering. The Webots profile records the [last observed position](docs/webots_lop.md), holds for three seconds after tag loss and then scans in place. See [the underlying tracking states](docs/tracking_refinement.md).
 
-## Running the supervisor
+## Independent Webots control and camera channels
 
-Start in `trac-phase3/phase3`. Use Python 3.11 and Webots R2025a. The tracking and voice folders stay at the repository root. Keep the MediaPipe file in `trac-phase0/models/pose_landmarker_lite.task` and the offline Vosk model in `trac-phase1_1/models/vosk-model-small-en-us-0.15/`.
+See [actuator transport and recovery verification](docs/actuator_separation.md). The Webots profile retains FOLLOW during temporary same-session data gaps, while holding velocity at zero until current tracking and feedback are valid. STOP, emergency stop, faults, process restarts and control reconnects still require a new FOLLOW. The following target is explicitly 1.0 m. Pose loss can stop the robot before that distance.
 
-Windows PowerShell
+Reload Webots and restart the supervisor together after updating. Control uses local port 8765 and camera delivery uses 8766. The camera channel must match the current controller session.
 
-~~~powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py --input webots
-~~~
+## Operator dashboard
 
-Linux with Tk and PortAudio installed
+The default dashboard shows the current state, most recent voice command, target status, permitted movement, reason, bridge status and a rolling command console. Open Diagnostic Mode for worker logs, raw telemetry, the camera and pose data, microphone selection and worker restart controls. The camera preview is idle when Diagnostic Mode is closed.
 
-~~~sh
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python run.py --input webots
-~~~
+A FOLLOW received while the Webots bridge is healthy and the tracker is the only startup or freshness blocker waits up to three seconds for valid tracking. Wheels stay stopped while it waits. STOP, a fault or restart cancels the request. After a brief tag loss, Webots can search in place and resumes an armed FOLLOW only after stable verification. See [the startup regression report](docs/webots_follow_recovery.md).
 
-Set the Webots Python command to the absolute path of that interpreter. Open [trac_workshop.wbt](webots/worlds/trac_workshop.wbt) and run in real time. The world starts the bridge. The dashboard starts tracking and voice. The bridge uses the same computer and local port 8765.
+## Microphone and mechanic controls
 
-Wait for healthy workers, tag 0 and `TAG_VERIFIED`. Once STOP is the only blocker, say “Track, follow”. Say “Track, stop” to stop. Allow for the 1.5 s voice cooldown. Use the dashboard emergency stop if a command is missed. Reset clears the emergency latch. A new FOLLOW is still needed. Selecting a simulated compartment blocks following until “Track, cancel” and another FOLLOW.
+In Diagnostic Mode, choose a microphone in the dropdown, then click Apply. This stops following, restarts voice recognition and requires a fresh FOLLOW. Refresh reloads available inputs. The selection lasts for this run. For a headless session, use --list-microphones and then --microphone with the device index or name.
 
-Use `--input webcam` for the laptop camera and simulated output. Check the calibration for that camera first. Use `--headless` for terminal output. The original `python -m trac_phase3.service` entry point also works when `src` is on the Python path.
+Click the Webots 3D view to give it keyboard focus. W/S moves the mechanic away from or toward the starting robot direction, A/D moves sideways, and Q/E turns the mechanic around the vertical axis. Release the keys to stop. Interactive mode leaves the mechanic stationary until keys are pressed. Scripted trials keep their fixed mannequin.
 
-## Camera and tag settings
+The Webots camera sends raw BGRA frames over localhost. The original 1280×720 view remains the default. For the optional [Camera Module 3 Wide mock and test results](docs/wide_camera_verification.md), use `--profile webots --camera-profile imx708-wide-1080p --launch-webots <executable>`. Preview rendering is limited to 5 fps. Pose uses a 512-pixel maximum side with a 480-pixel retry. Expired frames are discarded with zero output while awaiting fresh data. Relaunch the bridge and supervisor together after updating.
 
-The world camera is 1280×720, horizontal FOV 1.4 rad (80.2°). Webots derives vertical FOV from resolution and horizontal FOV.
+## Pi deployment and local profiles
 
-The adapter computes pinhole intrinsics from resolution and FOV with zero distortion. The old calibration JSON is retained for reference. The tag is 36h11 ID 0 with a 100.2 mm black square. The camera mount is at `0.28 0 1.0` m. Change the last coordinate of `DEF MOUNT` for height trials and `desired_distance_m` for following distance. Both default to 1 m. The wheel radius is 0.10 m and the wheel centers are 0.48 m apart.
+See [Pi deployment](docs/pi_deployment.md), [UART bench protocol](docs/uart_protocol.md) and [verification results](docs/pi_verification.md). Webots is optional. Use the source tree with its sibling Phase 0 and Phase 1 directories. The Pi UART profile accepts only an output-disabled bench receiver.
 
-## Worker checks
-
-The bridge starts at zero. Wheel commands expire after at most 0.30 s. Stale tracking, worker failure, reconnects and restarts require a new FOLLOW. Uncertain association or tag loss holds motion at zero until Phase 0.1 permits movement again. The identity check keeps its original five-frame recovery.
-
-LiDAR is disabled by default. The simulated adapter needs explicit test samples. To add Phase 2, register a worker for the same LiDAR role in `registry.py`, publish `ObstacleObservation` with the capture time on the host monotonic clock, then enable the adapter in YAML. Any enabled feed must be fresh. Mark it required to prevent startup if disabled. The 0.45 m stop threshold and 0.50 s expiry are provisional.
-
-## Tests
-
-Use the same interpreter for `python -m pytest -q tests`. Close the dashboard before running `python drive_trial.py "path/to/webots"`. The trial uses scripted voice input. Windows also supports `--synthetic-speech` for offline Vosk. To regenerate camera samples, launch the world in a dedicated process with `TRAC_RENDER_TRIAL=1`. This replaces the local trial images in `docs/captures` and exits. Clear the variable before normal use, then run `python check_captures.py`.
-
-## Limits
-
-The rendered mannequin and camera are simulation inputs. See the [verification report](docs/verification_report.md) for measured limits. ROS 2 and physical LiDAR, motors and solenoids remain future work.

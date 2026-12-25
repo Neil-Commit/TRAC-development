@@ -44,15 +44,31 @@ def factory(cfg, frames):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("webots", help="Webots executable")
+    parser.add_argument("--bridge-port", type=int, default=8765,
+                        help="Local bridge port for an isolated trial")
     parser.add_argument("--synthetic-speech", action="store_true")
+    parser.add_argument("--person-detector-model", type=Path, help="Exercise the diagnostic tab during the drive trial")
     parser.add_argument("--approach", type=float, choices=(1.0, 1.3),
                         help="Observe one approach to this following distance instead of testing STOP")
     parser.add_argument("--height", type=float, choices=(.8, 1., 1.2), default=1.)
     args = parser.parse_args()
-    cfg = load_config()
+    cfg = load_config(profile="webots")
+    if not 1 <= args.bridge_port <= 65534:
+        parser.error("Invalid bridge port")
+    cfg["port"] = args.bridge_port
+    if args.person_detector_model:
+        cfg["person_detector_model"] = args.person_detector_model.resolve()
     if args.approach:
         cfg["desired_distance_m"] = args.approach
     runtime = SupervisorRuntime(cfg, factory)
+    ui = None
+    if args.person_detector_model:
+        from trac_phase3.dashboard import Dashboard
+        ui = Dashboard(runtime)
+        ui.window.withdraw()
+        ui.open_diagnostics()
+        ui.diagnostic.withdraw()
+    detector_seen = False
     voice = runtime.workers["voice"]
     if args.synthetic_speech:
         from speech_fixture import SpeechFixture
@@ -61,6 +77,7 @@ def main():
     try:
         env = dict(os.environ, TRAC_DRIVE_TRIAL="1", TRAC_TRIAL_HEIGHT=str(args.height),
                    TRAC_RENDER_TRIAL="0", TRAC_APPROACH_TRIAL=str(int(bool(args.approach))))
+        env["TRAC_TRIAL_PORT"] = str(args.bridge_port)
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
         proc = subprocess.Popen([args.webots, "--batch", "--minimize", "--mode=realtime", "--stdout", "--stderr",
                                  str(ROOT / "webots/worlds/trac_workshop.wbt")], env=env)
@@ -68,6 +85,12 @@ def main():
         deadline = since + 32
         while monotonic() < deadline and proc.poll() is None:
             sleep(.05)
+            if ui is not None:
+                ui.window.update()
+                text = ui.person_status.cget("text")
+                if not detector_seen and "person regions" in text:
+                    detector_seen = True
+                    print("TRIAL person detector tab:", text, flush=True)
             snap, lines = runtime.read()
             for name, line in lines:
                 if name in ("supervisor", "tracking"):
@@ -103,8 +126,12 @@ def main():
                 break
     finally:
         runtime.close()
+        if ui is not None:
+            ui.window.destroy()
     if proc.wait(timeout=30) or stage != 7:
         raise RuntimeError(f"Webots trial stopped at stage {stage}")
+    if args.person_detector_model and not detector_seen:
+        raise RuntimeError("Person detector tab did not display a fresh result")
 
 
 if __name__ == "__main__":

@@ -9,8 +9,16 @@ from src.listening_engine import CommandFinished, ListeningEngine, EngineConfig
 from trac_phase3.workers.voice_adapter import translate
 
 
+EXPECTED = {
+    "follow": "FOLLOW_REQUEST", "stop": "SAFE_STOP_REQUEST",
+    "engine tools": "SELECT_ENGINE_TOOLS", "chassis tools": "SELECT_CHASSIS_TOOLS",
+    "electrical tools": "SELECT_ELECTRICAL_TOOLS", "close drawer": "CLOSE_COMPARTMENT",
+    "tool status": "QUERY_TOOL_STATUS", "cancel": "CANCEL_PENDING_ACTION",
+}
+
+
 def synthesize(word):
-    if word not in ("track", "follow", "stop"):
+    if word != "track" and word not in EXPECTED:
         raise ValueError(word)
     script = r"""
 Add-Type -AssemblyName System.Speech
@@ -27,8 +35,8 @@ $speaker.Dispose()
 
 
 class SpeechFixture:
-    def __init__(self):
-        self.audio = {word: synthesize(word) for word in ("track", "follow", "stop")}
+    def __init__(self, words=("follow", "stop")):
+        self.audio = {word: synthesize(word) for word in ("track", *words)}
         self.app = load_all()
         settings = self.app.settings
         backend = VoskBackend(settings.model_path, settings, self.app.commands)
@@ -45,7 +53,7 @@ class SpeechFixture:
                     result = translate(event, self.app)
                     if result:
                         results.append(result)
-        expected = {"follow": "FOLLOW_REQUEST", "stop": "SAFE_STOP_REQUEST"}[word]
+        expected = EXPECTED[word]
         if len(results) != 1 or results[0].intent.value != expected:
             raise RuntimeError(f"Vosk failed to recognize synthetic {word}: {results}")
         print("TRIAL synthetic speech recognized", expected, flush=True)

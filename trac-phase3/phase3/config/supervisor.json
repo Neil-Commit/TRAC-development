@@ -2,6 +2,7 @@
   "phase0_root": "../../trac-phase0",
   "phase1_root": "../../trac-phase1_1",
   "input": "webots",
+  "wheel_geometry": {"wheel_radius_m": 0.10, "track_width_m": 0.48},
   "host": "127.0.0.1",
   "port": 8765,
   "camera_width": 1280,
@@ -11,5 +12,18 @@
   "tag_size_m": 0.1002,
   "desired_distance_m": 1.0,
   "tracking_ttl_s": 0.6,
-  "voice_ttl_s": 1.5
+  "voice_ttl_s": 1.5,
+  "compartments": {
+    "max_travel_m": 0.27,
+    "travel_m": 0.27,
+    "speed_mps": 0.15,
+    "timeout_s": 4.0,
+    "feedback_ttl_s": 0.5,
+    "position_tolerance_m": 0.002,
+    "mapping": {
+      "ENGINE": "TOP_DRAWER",
+      "CHASSIS": "MIDDLE_DRAWER",
+      "ELECTRICAL": "BOTTOM_DRAWER"
+    }
+  }
 }

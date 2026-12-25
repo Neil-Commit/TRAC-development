@@ -20,6 +20,7 @@ def translate(event, app) -> VoiceIntent | None:
 class VoiceAdapter(Worker):
     def __init__(self, cfg, frames):
         super().__init__("voice", cfg["voice_ttl_s"])
+        self.cfg = cfg
         self.root = Path(cfg["phase1_root"])
 
     def run(self):
@@ -40,28 +41,39 @@ class VoiceAdapter(Worker):
         processor = CommandProcessor(app.commands, app.tool_status)
         engine = ListeningEngine(replace(EngineConfig.from_settings(settings), keep_command_audio=False),
                                  backend.wake, backend.command, processor.mapper.map)
-        device = pick_device(list_input_devices(), settings.audio.device)
+        devices = list_input_devices()
+        wanted = self.cfg.get("microphone", settings.audio.device)
+        if self.cfg["profile"].startswith("pi-") and not isinstance(wanted, int):
+            matches = [d for d in devices if wanted and wanted.casefold() in d.name.casefold()]
+            if len(matches) != 1:
+                raise RuntimeError("Set microphone to a unique clip microphone name in the Pi profile")
+            device = matches[0]
+        else:
+            device = pick_device(devices, wanted)
         if device is None:
             raise RuntimeError("No configured microphone available")
-        mic = AudioCapture(settings.audio.sample_rate, settings.audio.block_ms)
+        mic = AudioCapture(settings.audio.sample_rate, settings.audio.block_ms, timed_blocks=5)
         try:
             mic.open(device)
             while not self.done.is_set():
                 if mic.status != MicStatus.CONNECTED or mic.dropped_chunks:
                     raise RuntimeError("Microphone disconnected or audio lost")
                 try:
-                    chunk = mic.chunks.get(timeout=.10)
+                    stamp, chunk = mic.chunks.get(timeout=.10)
                 except Empty:
                     continue
-                stamp = monotonic() - mic.chunks.qsize() * settings.audio.block_ms / 1000
+                if not 0 <= monotonic() - stamp < self.cfg["audio_max_age_s"]:
+                    raise RuntimeError("Expired microphone block")
                 events = engine.process_audio(chunk)
-                if mic.dropped_chunks or monotonic() - stamp >= self.ttl:
+                if mic.dropped_chunks or monotonic() - stamp >= self.cfg["audio_max_age_s"]:
                     raise RuntimeError("Speech processing fell behind")
                 self.emit()
                 for event in events:
                     if isinstance(event, CommandFinished):
                         intent = translate(event, app)
                         if intent:
+                            if intent.report and self.cfg["access"] == "disabled":
+                                intent = replace(intent, report="Hardware inventory unavailable")
                             self.emit(intent, stamp)
         finally:
             mic.close()

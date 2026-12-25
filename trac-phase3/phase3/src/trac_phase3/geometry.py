@@ -14,9 +14,10 @@ def differential_wheel_speeds(forward_mps: float, turn_rps: float,
 
 
 def bgra_to_bgr(raw: bytes, width: int, height: int):
+    import cv2
     import numpy as np
     if width <= 0 or height <= 0 or len(raw) != width * height * 4:
         raise ValueError("Webots camera buffer size does not match BGRA dimensions")
     pixels = np.frombuffer(raw, dtype=np.uint8).reshape(height, width, 4)
-    return pixels[:, :, :3].copy()
+    return cv2.cvtColor(pixels, cv2.COLOR_BGRA2BGR)
 

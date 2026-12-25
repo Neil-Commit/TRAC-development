@@ -12,7 +12,6 @@ from test_supervisor import track
 
 @pytest.fixture(autouse=True)
 def advance_clock(monkeypatch):
-    # Make a new command strictly later than recovery even on coarse Windows clocks.
     ticks = count(10000)
     def clock():
         return next(ticks) / 1000
@@ -126,3 +125,24 @@ def test_bad_source_and_queue_overflow_hold_zero():
     for _ in range(40):
         v.send(VoiceIntent(Intent.FOLLOW))
     assert "voice" in r.tick().blocking_sources
+
+
+def test_microphone_change_stops_and_requires_follow():
+    runtime = SupervisorRuntime(load_config(), factory)
+    runtime.output.connect()
+    voice = runtime.workers["voice"]
+    voice.cfg = runtime.cfg
+    tracking = runtime.workers["tracking"]
+    def observe():
+        tracking.send(track(monotonic()).payload)
+        return runtime.tick()
+    observe()
+    voice.send(VoiceIntent(Intent.FOLLOW))
+    assert observe().motion_authorized
+    runtime.request(("microphone", 7))
+    assert not observe().motion_authorized
+    assert runtime.cfg["microphone"] == 7
+    assert voice.restart == 1
+    assert not observe().motion_authorized
+    voice.send(VoiceIntent(Intent.FOLLOW))
+    assert observe().motion_authorized

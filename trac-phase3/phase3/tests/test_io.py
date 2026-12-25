@@ -77,7 +77,8 @@ def test_recognizer_failure(monkeypatch):
     {"v": -1.}, {"v": float("nan")}, {"w": 1.1}, {"expiry": float("inf")},
     {"expiry": 9.}, {"expiry": 11.}, {"seq": 1}, {"magic": b"FAKE"}, {"decision": 0}])
 def test_invalid_wire_commands(changes):
-    fields = dict(magic=b"CMD1", seq=2, decision=1, expiry=10.2, v=.5, w=0.)
+    fields = dict(magic=b"CMD2", seq=2, decision=1, expiry=10.2, v=.5, w=0.,
+                  aid=0, action=0, index=0, target=0.)
     fields.update(changes)
     with pytest.raises(ValueError):
         decode_reply(REPLY.pack(*fields.values()), 2, 10.)
