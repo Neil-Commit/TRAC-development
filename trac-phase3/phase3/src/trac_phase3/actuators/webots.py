@@ -112,11 +112,10 @@ class Webots(Simulated):
                         raw = receive(client,size,deadline)
                         if session!=self.control_session:
                             raise ConnectionError("Control session changed")
-                        if 0 <= monotonic()-stamp < min(.3,self.cfg["tracking_ttl_s"]):
+                        received = monotonic()
+                        if 0 <= received-stamp < min(.3,self.cfg["tracking_ttl_s"]):
                             if self.cfg["input"]=="webots":
-                                frame = (stamp, w, h, raw)
-                                if pose is not None:
-                                    frame += (pose, session)
+                                frame = (stamp, w, h, raw, pose, session, seq, received)
                                 try:
                                     self.frames.put_nowait(frame)
                                 except Full:

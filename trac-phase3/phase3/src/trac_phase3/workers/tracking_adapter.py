@@ -1,6 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
-from queue import Queue, Full
+from queue import Queue, Full, Empty
 import sys
 from time import monotonic
 from threading import Event
@@ -59,27 +59,81 @@ def normalize(result, now: float, max_age: float, tag_id: int) -> TrackingObserv
 
 
 
-def webots_detector(detector, config, fps):
+def paced_detector(detector, config, fps, upscale=False):
     primary = replace(config, fallback_enabled=False)
 
-    class WebotsDetector(detector):
+    class PacedDetector(detector):
         def reset(self):
             super().reset()
             self.retry_after = 0.
 
+        def _decode(self, decoder, gray):
+            if not upscale or decoder is not self._fallback:
+                return super()._decode(decoder, gray)
+            if self.retry_box:
+                return super()._decode(self._detector, gray)
+            import cv2
+            enlarged = cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_LINEAR)
+            tags = super()._decode(self._detector, enlarged)
+            for tag in tags:
+                tag.corners[:] = (tag.corners + .5) / 2 - .5
+            return tags
+
         def detect(self, frame, frame_time=None):
             start = monotonic()
-            self.cfg = primary if start < self.retry_after else config
+            self.deferred = start < self.retry_after
+            self.cfg = primary if self.deferred else config
             results = super().detect(frame, frame_time)
+            if upscale and self.method == "full retry":
+                self.method = "scaled retry"
             if self.method != "missing":
                 self.retry_after = 0.
             elif self.cfg.fallback_enabled and self.retry_box is None:
                 end = monotonic()
-                if end - start > 1. / fps:
+                if upscale or end - start > 1. / fps:
                     self.retry_after = end + .15
             return results
 
-    return WebotsDetector(config)
+    return PacedDetector(config)
+
+
+webots_detector = paced_detector
+
+
+class PoseRetry:
+    def __init__(self, backend):
+        self.backend = backend
+        self.invalidate = Event()
+        self.clear()
+
+    def clear(self):
+        self.gain, self.misses, self.last = 1., 0, None
+
+    def reset(self):
+        self.invalidate.set()
+
+    def detect(self, frame, timestamp_ms):
+        if self.invalidate.is_set() or self.last is not None and not 0 < timestamp_ms-self.last <= 500:
+            self.invalidate.clear()
+            self.clear()
+        self.last = timestamp_ms
+        gain = self.gain if self.misses < 2 else (1., 1.5, .6)[self.misses // 2 % 3]
+        if gain != 1.:
+            import cv2
+            frame = cv2.convertScaleAbs(frame, alpha=gain)
+        people = self.backend.detect(frame, timestamp_ms)
+        if len(people) == 1:
+            self.gain, self.misses = gain, 0
+        elif people:
+            self.clear()
+        else:
+            self.misses += 1
+            if self.misses == 2:
+                self.gain = 1.
+        return people
+
+    def close(self):
+        self.backend.close()
 
 
 def build_pipeline(cfg, *, single_frame=False, frames=None):
@@ -88,7 +142,7 @@ def build_pipeline(cfg, *, single_frame=False, frames=None):
     try:
         from trac.config import load_config, with_overrides
         from trac.calibration import CameraCalibration, load_calibration, calibration_problem
-        from trac.human_pose import build_pose_source
+        from trac.human_pose import build_pose_source, create_backend
         from trac.pipeline import TracPipeline
         from trac.detector import AprilTagDetector
         from trac.camera import WebcamSource
@@ -129,9 +183,14 @@ def build_pipeline(cfg, *, single_frame=False, frames=None):
         cal = load_calibration(c.calibration.path)
     c.validate()
     detector = None
-    if cfg["input"] == "webots" and not single_frame and cfg["camera_width"] >= 1920:
-        detector = webots_detector(AprilTagDetector, c.tag, cfg["camera_fps"])
-    pipeline = TracPipeline(c, cal, detector=detector, pose_source=build_pose_source(c.human_pose))
+    pi_tracking = cfg["input"] == "picamera2" or cfg.get("pi_trial", False)
+    if not single_frame and (pi_tracking or cfg["input"] == "webots" and cfg["camera_width"] >= 1920):
+        detector = paced_detector(AprilTagDetector, c.tag, cfg["camera_fps"],
+                                   upscale=pi_tracking and cfg["camera_width"] <= 640)
+    backend = None
+    if pi_tracking:
+        backend = PoseRetry(create_backend(c.human_pose))
+    pipeline = TracPipeline(c, cal, detector=detector, pose_source=build_pose_source(c.human_pose, backend))
     return c, pipeline, camera
 
 
@@ -146,10 +205,14 @@ class TrackingAdapter(Worker):
             self.preview_enabled.set()
 
     def run(self):
+        if self.cfg.get("input") in ("picamera2", "webots"):
+            import cv2
+            cv2.setNumThreads(1 if self.cfg["input"] == "picamera2" else 2)
         c, pipeline, camera = build_pipeline(self.cfg, frames=self.frames)
         self.pose_ttl = c.human_pose.max_pose_age_s
         previous, sequence = None, 0
         session = None
+        retry = getattr(getattr(pipeline, "_pose_source", None), "_backend", None)
         last_preview = 0.
         camera.open()
         try:
@@ -166,14 +229,20 @@ class TrackingAdapter(Worker):
                         previous = None
                     continue
                 frame, stamp = sample.image, sample.captured
-                if sample.sequence <= sequence or not 0 <= monotonic() - stamp < self.ttl:
+                if session is not None and session != sample.bridge_session:
+                    pipeline.reset()
+                    if isinstance(retry, PoseRetry):
+                        retry.reset()
+                    previous, sequence = None, 0
+                if (sample.sequence <= sequence or previous is not None and stamp <= previous
+                        or not 0 <= monotonic() - stamp < self.ttl):
                     missing = pipeline.process_no_frame()
                     self.emit(normalize(missing, monotonic(), c.human_pose.max_pose_age_s,
                                         c.tag.assigned_id), missing.frame_time)
                     raise RuntimeError("Old or expired camera frame")
+                skipped = sample.sequence - sequence - 1 if sequence else 0
+                interval = (stamp - previous)*1000 if previous is not None else 0.
                 sequence = sample.sequence
-                if session is not None and session != sample.bridge_session:
-                    pipeline.reset()
                 session = sample.bridge_session
                 if previous is not None and stamp - previous >= self.ttl:
                     pipeline.process_no_frame()
@@ -183,6 +252,9 @@ class TrackingAdapter(Worker):
                 if result.pose_stats and result.pose_stats.errors:
                     raise RuntimeError(result.pose_stats.last_error or "Pose inference error")
                 obs = normalize(result, monotonic(), c.human_pose.max_pose_age_s, c.tag.assigned_id)
+                if isinstance(retry, PoseRetry) and (obs.person_changed or obs.identity_conflict or obs.ambiguous
+                                                    or obs.num_people > 1 or not obs.tag_visible):
+                    retry.reset()
                 if result.tracking and obs.reason == "Pose result expired during processing":
                     from trac.navigation import ZERO_COMMAND
                     from trac.tracking_policy import TrackingState
@@ -192,7 +264,21 @@ class TrackingAdapter(Worker):
                                      tracking=replace(missing.tracking,state=TrackingState.TARGET_LOST_OR_AMBIGUOUS,
                                                       reason=obs.reason))
                 stats = result.pose_stats
-                obs = replace(obs, frame_seq=sequence, processing_ms=(monotonic() - started) * 1000,
+                method = result.tag_method
+                deferred = method == "missing" and getattr(pipeline._detector, "deferred", False)
+                if method == "missing" and c.tag.fallback_enabled and not deferred:
+                    method = "local miss" if result.retry_box else "full miss"
+                pose = result.pose_result
+                received = sample.received
+                published = monotonic()
+                obs = replace(obs, frame_seq=sequence, processing_ms=(published - started) * 1000,
+                              frame_gap=skipped, interval_ms=interval, decode_ms=sample.decode_ms,
+                              delivery_ms=(received-stamp)*1000 if received is not None else None,
+                              queue_ms=max(0.,(started-received)*1000-sample.decode_ms) if received is not None else None,
+                              published=published, pose_frame=pose.frame_id if pose else None,
+                              pose_submitted=pose.submitted_at if pose else None,
+                              pose_capture=pose.frame_time if pose else None, pose_ready=pose.completed_at if pose else None,
+                              tag_method=method, tag_ms=result.tag_ms, retry_deferred=deferred,
                               capture_pose=sample.capture_pose, bridge_session=sample.bridge_session,
                               stable_tag_pose=bool(result.tracking and obs.person_verified and obs.valid
                                                    and result.tracking.stable_frames >= c.navigation.required_valid_frames),
@@ -205,7 +291,11 @@ class TrackingAdapter(Worker):
                     try:
                         self.preview.put_nowait((frame, result, c.navigation))
                     except Full:
-                        pass
+                        try:
+                            self.preview.get_nowait()
+                        except Empty:
+                            pass
+                        self.preview.put_nowait((frame, result, c.navigation))
                     if self.person_diagnostics is not None:
                         tags = tuple(tuple(map(float, tag.center)) for tag in result.detections
                                      if tag.tag_id == c.tag.assigned_id)

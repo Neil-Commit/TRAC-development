@@ -16,6 +16,20 @@ WORKERS = {"phase0_tracking": ("tracking", TrackingAdapter, TrackingObservation)
            "phase1_voice": ("voice", VoiceAdapter, VoiceIntent),
            "simulated_lidar": ("lidar", LidarAdapter, ObstacleObservation)}
 PROFILES = ("laptop", "webots", "pi-sensors", "pi-uart")
+PI_PRESETS = ("economy", "balanced", "detail")
+
+
+def configure_pi(cfg, path, preset=None):
+    settings = json.loads(path.with_name("pi-tracking.json").read_text(encoding="utf-8"))
+    name = preset or cfg["pi_preset"]
+    if name not in PI_PRESETS:
+        raise ValueError("Unknown Pi preset")
+    w, h, side, interval, recovery, margin = settings["presets"][name]
+    pose = dict(settings["pose_settings"], inference_interval_s=interval, inference_max_side_px=side,
+                recovery_side_px=recovery, retry_margin=margin)
+    cfg.update(pi_preset=name, camera_width=w, camera_height=h, pose_settings=pose,
+               pi_calibration=cfg["pi_calibration"].format(width=w, height=h),
+               tag_recovery=settings["tag_recovery"])
 
 
 def validate_profile(cfg):
@@ -35,6 +49,8 @@ def validate_profile(cfg):
                 or cfg["strict_rearm"] is not True or cfg["access"] != "disabled"
                 or cfg["workers"]["lidar"]["enabled"]):
             raise ValueError("Invalid Pi profile")
+        if not isinstance(cfg.get("tag_recovery"), dict):
+            raise ValueError("Missing Pi recovery policy")
         if not number(cfg["lens_position"]) or cfg["lens_position"] < 0:
             raise ValueError("Invalid focus setting")
         if not number(cfg["camera_fps"]) or not 1 <= cfg["camera_fps"] <= 60:
@@ -53,7 +69,15 @@ def validate_profile(cfg):
                       max_degrees=180, timeout_s=30, wait_s=10., camera_forward_m=.6,
                       last_seen_s=1., min_range_m=2., pause_s=.50, pause_total_s=.75,
                       pause_limit=2, resume_frames=10, pause_yaw_deg=3., pause_drift_m=.03)
-        if (cfg["profile"] != "webots" or source != "webots" or output != "webots"
+        pi = cfg["profile"] in ("pi-sensors", "pi-uart")
+        if pi:
+            limits.update(center_rate_rps=.15, search_rate_rps=.15, wait_s=3., sweep_degrees=40, timeout_s=28.)
+            if isinstance(recovery, dict) and "camera_forward_m" in recovery and recovery["camera_forward_m"] is None:
+                recovery = {k: v for k,v in recovery.items() if k != "camera_forward_m"}
+                del limits["camera_forward_m"]
+            if not isinstance(recovery, dict) or cfg.get("allow_pose_search", True) or recovery.get("wait_s") != 3.:
+                raise ValueError("Invalid Pi search policy")
+        if (not pi and (cfg["profile"] != "webots" or source != "webots" or output != "webots")
                 or not isinstance(recovery, dict) or set(recovery) != set(limits)
                 or any(not number(recovery[key]) or not 0 < recovery[key] <= limit
                        for key, limit in limits.items())
@@ -61,7 +85,7 @@ def validate_profile(cfg):
                 or recovery["min_range_m"] < .5 or recovery["pause_total_s"] < recovery["pause_s"]
                 or type(recovery["pause_limit"]) is not int or type(recovery["resume_frames"]) is not int
                 or recovery["resume_frames"] < 3):
-            raise ValueError("Invalid Webots tag recovery settings")
+            raise ValueError("Invalid tag recovery settings")
     if cfg.get("resume_after_data_gap") and (output!="webots" or cfg["profile"] not in ("webots","legacy")):
         raise ValueError("Automatic data recovery is limited to Webots")
     if cfg["execution"] == "process":
@@ -69,7 +93,7 @@ def validate_profile(cfg):
 
 
 
-def load_config(path=DEFAULT_CONFIG, profile=None, camera_profile=None):
+def load_config(path=DEFAULT_CONFIG, profile=None, camera_profile=None, pi_preset=None):
     path = Path(path).resolve()
     cfg = json.loads(path.read_text(encoding="utf-8"))
     cfg.update(yaml.safe_load(path.with_name("workers.yaml").read_text(encoding="utf-8")))
@@ -80,9 +104,16 @@ def load_config(path=DEFAULT_CONFIG, profile=None, camera_profile=None):
     elif cfg["input"] == "webcam" and cfg["actuator"] == "webots":
         cfg["actuator"] = "simulated"
     cfg["profile"] = profile or "legacy"
+    if profile in ("pi-sensors", "pi-uart"):
+        configure_pi(cfg, path, pi_preset)
+    elif pi_preset is not None:
+        raise ValueError("Pi presets require a Pi profile")
     if profile == "webots":
         import os
         from .cameras.webots import configure_camera
+        from .geometry import validate_geometry
+        validate_geometry(cfg)
+        cfg["tag_recovery"]["camera_forward_m"] = cfg["cabinet_geometry"]["camera_forward_m"]
         selected = camera_profile or os.environ.get("TRAC_CAMERA_PROFILE", cfg.get("camera_profile"))
         if selected == "imx708-wide-native":
             raise ValueError("Native resolution is for offline Webots captures only")

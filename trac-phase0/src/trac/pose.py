@@ -80,10 +80,17 @@ def compute_pose(corners: np.ndarray, tag_id: int, tag_size_m: float,
             object_points, image_points.reshape(4, 1, 2), camera_matrix, dist_coeffs,
             flags=cv2.SOLVEPNP_IPPE_SQUARE,
         )
+        if ok and not (np.isfinite(rvec).all() and np.isfinite(tvec).all()):
+            ok, rvec, tvec = cv2.solvePnP(
+                object_points.astype(np.float64), image_points.astype(np.float64).reshape(4, 1, 2),
+                camera_matrix, dist_coeffs, flags=cv2.SOLVEPNP_IPPE_SQUARE,
+            )
     except cv2.error as exc:
         return PoseResult(None, f"solvePnP error: {exc.msg.strip()[:80]}")
     if not ok:
         return PoseResult(None, "solvePnP failed")
+    if not (np.isfinite(rvec).all() and np.isfinite(tvec).all()):
+        return PoseResult(None, "Pose contains non-finite values")
 
     projected, _ = cv2.projectPoints(object_points, rvec, tvec, camera_matrix, dist_coeffs)
     residuals = projected.reshape(4, 2) - image_points

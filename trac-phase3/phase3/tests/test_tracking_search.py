@@ -41,15 +41,9 @@ def test_legacy_prediction_cannot_enter_search():
 
 
 def test_rendered_pipeline_search_and_processing_expiry():
-    from trac_phase3.registry import load_config
+    from conflict_scene import replacement_frames
     from trac_phase3.workers.tracking_adapter import normalize
-    import sys
-    sys.path.insert(0,str(load_config()["phase0_root"]/"tests"))
-    from test_pipeline_pose import Harness, person_at
-    h = Harness()
-    for _ in range(6):
-        r = h.step(tags=[(0,.35,2.,15.)],people=[person_at(.35,2.)])
-    r = h.step(tags=[],people=[person_at(.35,2.)])
+    r = replacement_frames(loss_only=True)
     observation = normalize(r,r.frame_time,.5,0)
     assert observation.reacquire_authorized and observation.suggested_turn_rps < 0
     assert observation.suggested_forward_mps == 0 and valid_payload(observation)

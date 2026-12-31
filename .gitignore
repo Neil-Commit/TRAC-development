@@ -1,1 +1,6 @@
 dont push/
+/.venv/
+/.venv-pi/
+/trac-phase3/phase3/config/pi-wide-*.json
+/trac-phase3/phase3/*.jsonl
+/RUNBOOK.md

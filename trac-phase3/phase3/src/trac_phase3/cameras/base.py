@@ -12,6 +12,8 @@ class Frame:
     calibration: str
     capture_pose: tuple[float, float, float] | None = None
     bridge_session: int = 0
+    received: float | None = None
+    decode_ms: float = 0.
 
 
 class CameraSource(Protocol):

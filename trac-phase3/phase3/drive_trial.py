@@ -50,9 +50,11 @@ def main():
     parser.add_argument("--person-detector-model", type=Path, help="Exercise the diagnostic tab during the drive trial")
     parser.add_argument("--approach", type=float, choices=(1.0, 1.3),
                         help="Observe one approach to this following distance instead of testing STOP")
-    parser.add_argument("--height", type=float, choices=(.8, 1., 1.2), default=1.)
+    parser.add_argument("--height", type=float, choices=(1., 1.05, 1.1, 1.15, 1.17, 1.2, 1.25))
     args = parser.parse_args()
     cfg = load_config(profile="webots")
+    if args.height is None:
+        args.height = cfg["cabinet_geometry"]["camera_height_m"]
     if not 1 <= args.bridge_port <= 65534:
         parser.error("Invalid bridge port")
     cfg["port"] = args.bridge_port

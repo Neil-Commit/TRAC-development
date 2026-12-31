@@ -6,19 +6,20 @@ from time import monotonic
 import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from trac_phase3.registry import load_config
+from trac_phase3.registry import PI_PRESETS, load_config
 from trac_phase3.cameras.picamera2 import PiCamera
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cols", type=int, default=8)
+    parser.add_argument("--pi-preset", choices=PI_PRESETS)
     parser.add_argument("--rows", type=int, default=5)
     parser.add_argument("--square-mm", type=float, required=True)
     args = parser.parse_args()
     if min(args.cols, args.rows) < 3 or not 0 < args.square_mm < 1000:
         parser.error("Check board dimensions")
-    cfg = load_config(profile="pi-sensors")
+    cfg = load_config(profile="pi-sensors", pi_preset=args.pi_preset)
     path = cfg["pi_calibration"]
     if path.exists():
         parser.error("Choose a new calibration file or move the old one first")

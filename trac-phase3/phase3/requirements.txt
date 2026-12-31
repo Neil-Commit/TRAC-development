@@ -1,9 +1,6 @@
-# Use one OpenCV contrib installation for AprilTag detection. Install the exact
-# Phase 0.1 and 1.1 workers share this environment.
+# Use the same OpenCV provider and dependencies as the two workers.
+-r ../../trac-phase0/requirements-pose.txt
+-r ../../trac-phase1_1/requirements.txt
 opencv-contrib-python>=4.8,<5
 numpy>=1.24
-PyYAML>=6
-mediapipe>=0.10
-vosk>=0.3
-sounddevice>=0.4
 pytest>=7

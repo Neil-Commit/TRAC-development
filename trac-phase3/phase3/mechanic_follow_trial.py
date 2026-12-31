@@ -50,6 +50,7 @@ def exercise(runtime, set_scene, follow, stop, baseline, ui=None):
         pause(.75)
         assert getattr(ui.preview, "image", None), "Camera preview did not render"
         ui.close_diagnostics()
+        assert not ui.preview_control.is_set() and ui.diagnostic is None
         assert runtime.engine.generations == before and runtime.engine.state.follow
         print("PASS Diagnostic Mode toggled during active FOLLOW without restart", flush=True)
     pause(1.)
@@ -148,7 +149,12 @@ def main():
             ui.window.report_callback_exception = lambda *error: errors.append(error)
             ui.window.update()
             console = ui.console
-            bounds = (ui.window.geometry(), console.winfo_y(), console.winfo_height())
+            def dimensions():
+                return (ui.window.winfo_width(), ui.window.winfo_height(), console.winfo_rooty()-ui.window.winfo_rooty(),
+                        console.winfo_width(), console.winfo_height())
+
+            bounds = dimensions()
+            print("DASHBOARD", ui.window.geometry(), bounds, "dpi", ui.window.winfo_fpixels("1i"), flush=True)
             assert not ui.diagnostics_enabled.get() and not ui.preview_control.is_set()
         runtime.start()
         proc = None
@@ -173,9 +179,12 @@ def main():
                     while monotonic() < next_event:
                         ui.window.update()
                         assert ui.console is console
-                        assert bounds == (ui.window.geometry(), console.winfo_y(), console.winfo_height())
+                        current = dimensions()
+                        assert bounds == current, (bounds, current, ui.window.geometry())
                         assert not errors, errors
-                        assert not ui.preview_control.is_set() and runtime.preview.qsize() <= 1
+                        assert not ui.preview_control.is_set(), (elapsed, ui.diagnostics_enabled.get(),
+                                                                 ui.diagnostic is not None)
+                        assert runtime.preview.qsize() <= 1, (elapsed, runtime.preview.qsize())
                         assert runtime.output.epoch == 0
                         if scroll_checked:
                             assert console.yview()[0] == 0., "New events moved the scrolled console"

@@ -18,7 +18,6 @@
     "resume_frames": 3,
     "pause_yaw_deg": 3.0,
     "pause_drift_m": 0.03,
-    "camera_forward_m": 0.28,
     "last_seen_s": 0.8,
     "min_range_m": 0.5
   },

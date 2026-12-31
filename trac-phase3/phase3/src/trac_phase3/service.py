@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from time import monotonic
 from .dashboard import Dashboard
-from .registry import DEFAULT_CONFIG, PROFILES, load_config
+from .registry import DEFAULT_CONFIG, PI_PRESETS, PROFILES, load_config
 from .runtime import SupervisorRuntime
 
 
@@ -15,6 +15,7 @@ def main() -> None:
     selection.add_argument("--input", choices=("webcam", "webots"))
     selection.add_argument("--profile", metavar="{" + ",".join(PROFILES) + "}")
     parser.add_argument("--camera-profile", help="Webots camera preset, e.g. imx708-wide-1080p")
+    parser.add_argument("--pi-preset", choices=PI_PRESETS)
     parser.add_argument("--launch-webots", type=Path, metavar="EXE", help="Start the matching cabinet world")
     parser.add_argument("--microphone", help="Input device index or name")
     parser.add_argument("--list-microphones", action="store_true")
@@ -31,7 +32,7 @@ def main() -> None:
     if args.launch_webots and (profile != "webots" or not args.launch_webots.is_file()):
         parser.error("--launch-webots requires --profile webots and a Webots executable")
     try:
-        cfg = load_config(args.config, profile, args.camera_profile)
+        cfg = load_config(args.config, profile, args.camera_profile, args.pi_preset)
     except ValueError as exc:
         parser.error(str(exc))
     if args.launch_webots and not cfg.get("camera_profile"):

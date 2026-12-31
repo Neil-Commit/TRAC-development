@@ -1,7 +1,9 @@
-"""Rotation-only recovery using rendered tag observations and measured chassis yaw."""
+"""Rotation-only recovery using camera observations and measured chassis yaw."""
+from dataclasses import replace
 from math import atan2, cos, degrees, dist, pi, radians, remainder, sin
 
 from .contracts import LastObservedPosition, RecoveryProgress, number
+from .localization.odometry import Odometry
 
 
 SWEEP_BRAKING_MARGIN_DEG = 4
@@ -12,16 +14,17 @@ RECOVERY_EXPIRY_S = .50
 
 
 def project_lop(observation, stamp, camera_forward_m):
-    x, y, yaw = observation.capture_pose
+    point = LastObservedPosition(observation.tag_id, stamp, None, None, observation.distance_m,
+                                 observation.angle_deg, observation.association_confidence)
+    return locate(point, observation.capture_pose, camera_forward_m)
+
+
+def locate(point, pose, camera_forward_m):
+    x, y, yaw = pose
     # Image bearing increases to the right, while ENU yaw increases to the left.
-    bearing = yaw - radians(observation.angle_deg)
-    distance = observation.distance_m
-    return LastObservedPosition(
-        observation.tag_id, stamp,
-        x + camera_forward_m * cos(yaw) + distance * cos(bearing),
-        y + camera_forward_m * sin(yaw) + distance * sin(bearing),
-        distance, observation.angle_deg,
-    )
+    bearing = yaw - radians(point.bearing_deg)
+    return replace(point, x_m=x + camera_forward_m*cos(yaw) + point.range_m*cos(bearing),
+                   y_m=y + camera_forward_m*sin(yaw) + point.range_m*sin(bearing))
 
 
 class TagRecovery:
@@ -127,6 +130,22 @@ class TagRecovery:
         elif self.reverse > radians(self.cfg["pause_yaw_deg"]):
             self.interrupt("UNEXPECTED_ROTATION")
 
+    def _center(self, p, error, feedback, now):
+        if self.scan_not_before is not None and self.started is None and now < self.scan_not_before:
+            return "search_wait", 0., "Tag reappeared; holding for verified wearer", now + .12
+        deadband = p.center_deadband if .03 <= p.center_deadband <= .3 else .10
+        threshold = max(.03, deadband - .03) if self.centering else deadband
+        self.centering = abs(error) > threshold
+        if not self.centering:
+            return "centering", 0., "Tag centered; waiting for valid pose", now + .12
+        cap = self.cfg["center_rate_rps"]
+        rate = max(-cap, min(cap, -.85 * error))
+        expiry = now + .12
+        if self.started is not None:
+            self.direction = 1 if rate > 0 else -1
+            expiry = min(expiry, feedback.timestamp + LOCALIZATION_LIMIT_S, self.started + self.cfg["timeout_s"])
+        return "centering", rate, "Centering visible tag; forward motion held", expiry
+
     def update(self, p, stamp, verified, feedback, now, tag_id):
         """Return (mode, turn rate, reason, deadline), or defer to normal tracking."""
         delay = ""
@@ -140,7 +159,7 @@ class TagRecovery:
             fault = "CAMERA_UNAVAILABLE"
         elif p.identity_conflict or p.person_changed:
             fault = "IDENTITY_CONFLICT"
-        elif (not p.bridge_session or p.bridge_session != getattr(feedback, "bridge_session", 0)
+        elif (not p.bridge_session or p.bridge_session != getattr(feedback, "session", getattr(feedback, "bridge_session", 0))
               or self.session is not None and self.session != p.bridge_session):
             fault = "SESSION_CHANGED"
         elif p.tag_visible and p.tag_id != tag_id:
@@ -206,18 +225,7 @@ class TagRecovery:
             if verified:
                 self.centering = False
                 return None
-            deadband = p.center_deadband if .03 <= p.center_deadband <= .3 else .10
-            threshold = max(.03, deadband - .03) if self.centering else deadband
-            self.centering = abs(error) > threshold
-            if not self.centering:
-                return "centering", 0., "Tag centered; waiting for valid pose", now + .12
-            cap = self.cfg["center_rate_rps"]
-            rate = max(-cap, min(cap, -.85 * error))
-            expiry = now + .12
-            if self.started is not None:
-                self.direction = 1 if rate > 0 else -1
-                expiry = min(expiry, feedback.timestamp + LOCALIZATION_LIMIT_S, self.started + self.cfg["timeout_s"])
-            return "centering", rate, "Centering visible tag; forward motion held", expiry
+            return self._center(p, error, feedback, now)
 
         self.centering = False
         if visible:
@@ -263,3 +271,77 @@ class TagRecovery:
             mode, reason = "search", f"Searching {side} for tag ({progress}° swept)"
         expiry = min(now + .12, feedback.timestamp + LOCALIZATION_LIMIT_S, self.started + self.cfg["timeout_s"])
         return mode, rate, reason, expiry
+
+
+class PiRecovery(TagRecovery):
+    """Keep permission for a bounded turn separate from permission to advance."""
+
+    def reset(self):
+        self.odometry = Odometry()
+        self.controller = None
+        self.pending = False
+        super().reset()
+
+    def observe(self, feedback, now):
+        if self.controller is not None and self.controller != feedback.session:
+            raise ValueError("LOCALIZATION_SESSION_CHANGED")
+        self.controller = feedback.session
+        if feedback.localization is not None:
+            self.odometry.observe(feedback.localization, feedback.session, now)
+        elif self.odometry.samples:
+            raise ValueError("LOCALIZATION_UNAVAILABLE")
+
+    def eligible(self, p, stamp, now, tag_id):
+        if (p.frame_seq <= 0 or p.identity_conflict or p.person_changed or p.ambiguous
+                or p.num_people > 1 or p.bridge_session or p.capture_pose is not None
+                or not 0 <= now - stamp < RECOVERY_EXPIRY_S):
+            return False
+        if p.tag_visible:
+            return (p.tag_id == tag_id and number(p.distance_m) and p.distance_m >= self.cfg["min_range_m"]
+                    and number(p.angle_deg) and number(p.center_error) and abs(p.center_error) <= 1)
+        return p.tag_id is None and not p.person_verified and self.last_observed_position is not None
+
+    def update(self, p, stamp, verified, feedback, now, tag_id):
+        sample = feedback.localization
+        if not self.eligible(p, stamp, now, tag_id):
+            self.reset()
+            return None
+        if sample is not None and self.cfg["camera_forward_m"] is not None:
+            capture = self.odometry.at_capture(stamp) if p.tag_visible else None
+            p = replace(p, bridge_session=sample.session, capture_pose=capture)
+            if capture is not None or not p.tag_visible or not verified:
+                if not p.tag_visible and self.last_observed_position.x_m is None:
+                    point = self.last_observed_position
+                    aligned = self.odometry.at_capture(point.captured)
+                    if (aligned is None or self.scan_not_before is not None
+                            or now-point.captured > self.cfg["last_seen_s"]):
+                        return self._wait(now)
+                    self.last_observed_position = locate(point, aligned, self.cfg["camera_forward_m"])
+                return super().update(p, stamp, verified, sample, now, tag_id)
+        if now - stamp >= TRACKING_LIMIT_S:
+            return "search_hold", 0., "Waiting for fresh tracking", now + .12
+        if not p.tag_visible:
+            return self._wait(now)
+        if verified:
+            self._clear_sweep()
+            self.last_seen, self.last_error = stamp, p.center_error
+            self.centering = False
+            self.last_observed_position = LastObservedPosition(
+                tag_id, stamp, None, None, p.distance_m, p.angle_deg, p.association_confidence)
+            return None
+        return self._center(p, p.center_error, feedback, now)
+
+    def _wait(self, now):
+        if self.scan_not_before is None:
+            if now - self.last_observed_position.captured > self.cfg["last_seen_s"]:
+                self.interrupt("LOP_EXPIRED")
+                return "search_hold", 0., "Last observation expired", now + .12
+            self.scan_not_before = now + self.cfg["wait_s"]
+            self.outcome = "active"
+        if now < self.scan_not_before:
+            return "search_wait", 0., "Tag lost; waiting before scan", now + .12
+        if self.odometry.samples and self.cfg["camera_forward_m"] is not None:
+            self._finish("held", "NO_LOCALIZATION", "LOCALIZATION_UNSYNCHRONIZED · holding for a new FOLLOW")
+        else:
+            self._finish("held", "NO_LOCALIZATION", "No measured localization; holding for a new FOLLOW")
+        return "search_hold", 0., self.hold_reason, now + .12

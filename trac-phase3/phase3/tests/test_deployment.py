@@ -76,7 +76,8 @@ def test_pi_rearm_and_access():
 
     def cycle(t, intent=None, **changes):
         obs = track(t)
-        events = [replace(obs, payload=replace(obs.payload, **changes))]
+        payload = replace(obs.payload, frame_seq=round(100*t), center_error=0., stable_tag_pose=True)
+        events = [replace(obs, payload=replace(payload, **changes))]
         if intent:
             events.append(say(intent, t))
         return e.decide(events, health(t), {}, True, t, ActuatorFeedback(t, 2, 3, True, False))

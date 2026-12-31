@@ -1,16 +1,19 @@
 """Offline Pi preflight. No serial writes, capture or microphone recording."""
 from pathlib import Path
+import argparse
 import importlib
 import platform
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from trac_phase3.registry import load_config
+from trac_phase3.registry import PI_PRESETS, load_config
 from trac_phase3.workers.tracking_adapter import build_pipeline
 
 
 def main():
-    cfg = load_config(profile="pi-sensors")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pi-preset", choices=PI_PRESETS)
+    cfg = load_config(profile="pi-sensors", pi_preset=parser.parse_args().pi_preset)
     print(platform.platform(), platform.machine(), sys.version)
     failures = []
     if platform.machine() != "aarch64" or not (3, 10) <= sys.version_info[:2] < (3, 13):

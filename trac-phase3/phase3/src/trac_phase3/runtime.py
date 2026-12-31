@@ -17,6 +17,7 @@ class SupervisorRuntime:
         self.feedback = None
         self.last_tick = 0.
         self.max_gap = 0.
+        self.timing = {}
         self.metrics = deque(maxlen=512) if cfg.get("benchmark") else None
         self.bus = EventBus(types)
         self.engine = DecisionEngine(cfg, {k: w.ttl for k, w in self.workers.items()})
@@ -75,7 +76,8 @@ class SupervisorRuntime:
             lop = decision.last_observed_position
             hold = self.cfg["tag_recovery"]["wait_s"]
             self.logged_scan_wait = decision.scan_not_before
-            self._log("recovery", f"LOP locked at X {lop.x_m:.2f}, Y {lop.y_m:.2f} m · hold {hold:.1f} s")
+            position = lop.label() if lop.x_m is None else f"X {lop.x_m:.2f}, Y {lop.y_m:.2f} m"
+            self._log("recovery", f"LOP locked at {position} · hold {hold:.1f} s")
         elif mode == "search":
             reversed_leg = progress.leg == 1 if progress else previous and previous[:2] == key[:2]
             action = "LOP scan reversed" if reversed_leg else "LOP scan"
@@ -155,6 +157,11 @@ class SupervisorRuntime:
         self.last_tick = now
         d = self.engine.decide(events, health, {**faults, **self.faults}, actuator.state == State.HEALTHY, now, feedback)
         self.output.apply(ActuatorCommand.from_decision(d))
+        applied = monotonic()
+        odometry = getattr(self.engine.tag_recovery, "odometry", None)
+        self.timing = dict(gap_ms=gap*1000, decision_ms=(applied-now)*1000,
+                           localization=getattr(odometry, "method", None),
+                           offset_ms=getattr(odometry, "offset_ms", None))
         before = self.last_recovery_key
         self._log_recovery(d)
         if before != self.last_recovery_key and self.engine.tag_recovery:
@@ -164,13 +171,15 @@ class SupervisorRuntime:
                          progress=d.recovery_progress, frame=p.frame_seq if p else None,
                          tracking_age=now-t.timestamp_monotonic if t else None,
                          processing_ms=p.processing_ms if p else None,
+                         delivery_ms=p.delivery_ms if p else None, queue_ms=p.queue_ms if p else None,
+                         missed=p.frame_gap if p else None, timing=self.timing,
                          pose_age=now-p.pose_expires+self.workers["tracking"].pose_ttl
                          if p and p.pose_expires and hasattr(self.workers["tracking"], "pose_ttl") else None, gap=gap,
                          feedback_age=now-feedback.timestamp if feedback else None,
                          yaw=getattr(feedback,"yaw_rad",None), session=getattr(feedback,"bridge_session",None),
                          reason=d.reason, v=d.forward_mps, w=d.turn_rps)
         if self.metrics is not None:
-            row = dict(t=now, gap_ms=gap*1000, decision=d.decision_id, motion=d.motion_authorized,
+            row = dict(t=now, **self.timing, decision=d.decision_id, motion=d.motion_authorized,
                        blocked=d.blocking_sources, drops=self.bus.dropped,
                        feedback_ms=(now-feedback.timestamp)*1000 if feedback else None,
                        ack=getattr(feedback, "acknowledged", None))
@@ -178,9 +187,20 @@ class SupervisorRuntime:
                 age = (now-event.timestamp_monotonic)*1000
                 if event.source == "tracking" and hasattr(event.payload, "frame_seq"):
                     obs = event.payload
+                    ttl = self.cfg.get("pose_settings", {}).get("max_pose_age_s")
+                    if obs.pose_submitted is not None and obs.pose_ready is not None:
+                        row["pose_latency_ms"] = (obs.pose_ready-obs.pose_submitted)*1000
                     row.update(frame=obs.frame_seq, capture_ms=age, tracking_ms=obs.processing_ms,
+                               missed=obs.frame_gap, interval_ms=obs.interval_ms, delivery_ms=obs.delivery_ms,
+                               queue_ms=obs.queue_ms, decode_ms=obs.decode_ms,
+                               dispatch_ms=(now-obs.published)*1000 if obs.published is not None else None,
+                               pose_frame=obs.pose_frame, pose_capture=obs.pose_capture,
+                               pose_submitted=obs.pose_submitted, pose_ready=obs.pose_ready,
+                               pose_age_ms=(now-obs.pose_expires+ttl)*1000 if ttl and obs.pose_expires else None,
                                inference_ms=obs.pose_ms, pose_count=obs.pose_completed,
-                               pose_dropped=obs.pose_dropped, verified=obs.person_verified)
+                               pose_dropped=obs.pose_dropped, verified=obs.person_verified,
+                               tag_method=obs.tag_method, tag_ms=obs.tag_ms, retry_deferred=obs.retry_deferred,
+                               tag_visible=obs.tag_visible, recovery=d.recovery, tracking_state=obs.tracking_state)
                 elif isinstance(event.payload, VoiceIntent):
                     row.update(intent=event.payload.intent.value, audio_block_ms=age)
             self.metrics.append(row)

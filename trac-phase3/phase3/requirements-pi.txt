@@ -1,9 +1,8 @@
-# Use the OS Picamera2/libcamera bindings and a single OpenCV provider.
-# Check ARM64 wheel availability with the target Python before installing.
+# Raspberry Pi OS provides Picamera2 and libcamera via --system-site-packages.
+-r ../../trac-phase0/requirements-pose.txt
+-r ../../trac-phase1_1/requirements.txt
+# Keep the Bookworm NumPy ABI and one OpenCV provider.
 numpy>=1.24,<2
 opencv-contrib-python>=4.8,<4.12
-PyYAML>=6
-mediapipe==0.10.18
-vosk>=0.3
-sounddevice>=0.4
+mediapipe==1.5.0
 pyserial>=3.5
