@@ -12,7 +12,7 @@ On a visible 90° walking path, TRAC can pause forward movement, recenter the ta
 
 ## Cabinet orientation
 
-The cabinet shell, roof trim and drawer assembly rotate together by 180° around the chassis vertical axis. The drawer faces now point in the robot’s forward direction. Drawers extend along their existing cabinet-local axis, which now points forward in world space. Camera mount and optical axis, wheel and caster locations, drive direction, and the centered chassis collision box retain their original placement.
+The cabinet shell, roof trim and drawer assembly rotate together by 180° around the chassis vertical axis. The drawers extend forward. The [Stage 1.3.1 geometry](cabinet_geometry.md) keeps the drive axle centred, raises the camera and updates the caster locations and collision bounds.
 
 ## Verification
 

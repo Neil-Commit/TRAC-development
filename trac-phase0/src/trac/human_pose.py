@@ -86,6 +86,7 @@ class PoseResult:
     padding: float = 0.
     empty_count: int = 0
     completed_at: Optional[float] = None
+    submitted_at: Optional[float] = None
 
 
 class PoseBackend(Protocol):
@@ -379,7 +380,9 @@ class SyncPoseSource(_SourceBase):
             return False
         self._last_due = frame_time
         try:
-            self._publish(self._infer(frame, frame_id, frame_time, retry, turning, near_sample))
+            submitted = time.monotonic()
+            result = self._infer(frame, frame_id, frame_time, retry, turning, near_sample)
+            self._publish(replace(result, submitted_at=submitted))
         except Exception as exc:
             self._fail(exc)
             return False
@@ -391,7 +394,7 @@ class ThreadedPoseSource(_SourceBase):
     def __init__(self, backend: PoseBackend, cfg: HumanPoseConfig):
         super().__init__(backend, cfg)
         self._cond = threading.Condition()
-        self._pending: Optional[Tuple[np.ndarray, int, float, bool, bool, Optional[int]]] = None
+        self._pending: Optional[Tuple[np.ndarray, int, float, bool, bool, Optional[int], float]] = None
         self._stop = False
         self._thread = threading.Thread(target=self._run, name="pose-inference", daemon=True)
         self._thread.start()
@@ -405,7 +408,7 @@ class ThreadedPoseSource(_SourceBase):
         with self._cond:
             if self._pending is not None:
                 self._stats.dropped_busy += 1
-            self._pending = (frame.copy(), frame_id, frame_time, retry, turning, near_sample)
+            self._pending = (frame.copy(), frame_id, frame_time, retry, turning, near_sample, time.monotonic())
             self._cond.notify()
         return True
 
@@ -416,10 +419,11 @@ class ThreadedPoseSource(_SourceBase):
                     self._cond.wait()
                 if self._stop:
                     return
-                frame, frame_id, frame_time, retry, turning, near_sample = self._pending
+                frame, frame_id, frame_time, retry, turning, near_sample, submitted = self._pending
                 self._pending = None
             try:
-                    self._publish(self._infer(frame, frame_id, frame_time, retry, turning, near_sample))
+                result = self._infer(frame, frame_id, frame_time, retry, turning, near_sample)
+                self._publish(replace(result, submitted_at=submitted))
             except Exception as exc:
                 self._fail(exc)
 

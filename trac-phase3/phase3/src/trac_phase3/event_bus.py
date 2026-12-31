@@ -29,6 +29,13 @@ def valid_payload(p):
             and type(p.reacquire_authorized) is bool and type(p.person_visible) is bool
             and type(p.num_people) is int and 0 <= p.num_people <= 10
             and type(p.bridge_session) is int and 0 <= p.bridge_session < 2**32
+            and type(p.frame_seq) is int and p.frame_seq >= 0 and number(p.tag_ms) and p.tag_ms >= 0
+            and type(p.retry_deferred) is bool and isinstance(p.tag_method, str) and len(p.tag_method) <= 32
+            and type(p.frame_gap) is int and p.frame_gap >= 0
+            and all(number(x) and x >= 0 for x in (p.processing_ms, p.interval_ms, p.decode_ms))
+            and all(x is None or number(x) and x >= 0 for x in
+                    (p.delivery_ms, p.queue_ms, p.published, p.pose_capture, p.pose_submitted, p.pose_ready))
+            and (p.pose_frame is None or type(p.pose_frame) is int and p.pose_frame >= 0)
             and (p.capture_pose is None or isinstance(p.capture_pose, tuple)
                  and len(p.capture_pose) == 3 and all(number(v) for v in p.capture_pose))
             and (p.reference_tag_id is None or type(p.reference_tag_id) is int and 0 <= p.reference_tag_id <= 586)

@@ -2,8 +2,10 @@
 from math import hypot
 from trac_phase3.contracts import COMPARTMENTS, DrawerFeedback, HOLD, number
 from trac_phase3.compartment_controller import advance, validate_config, valid_command
+from trac_phase3.geometry import model_geometry
 
-CLOSED_X = -.290
+BODY = model_geometry()[1]
+CLOSED_X = BODY["drawer_inset_m"] - BODY["length_m"] / 2
 GREEN, BLUE, AMBER, RED = (0.06, .34, .01), (.01, .22, .95), (.92, .36, .01), (.95, .02, .01)
 
 

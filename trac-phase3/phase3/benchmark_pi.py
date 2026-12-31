@@ -9,7 +9,7 @@ import sys
 from time import monotonic, sleep
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
-from trac_phase3.registry import load_config
+from trac_phase3.registry import PI_PRESETS, load_config
 from trac_phase3.runtime import SupervisorRuntime
 
 
@@ -46,11 +46,15 @@ def machine(runtime):
 
 
 def summarize(path):
+    from collections import Counter
     from math import ceil
     from array import array
     samples = {}
     last_pose = 0
     last_id = lost = verified = 0
+    first = last = None
+    methods = Counter()
+    deferred = visible = frames = missed = 0
     with path.open(encoding="utf-8") as handle:
         for line in handle:
             row = json.loads(line)
@@ -59,6 +63,13 @@ def summarize(path):
                 last_id = row["decision"]
             verified += int(row.get("verified", False))
             if "pose_count" in row:
+                first = row["t"] if first is None else first
+                last = row["t"]
+                frames += 1
+                missed += row.get("missed", 0)
+                visible += int(row.get("tag_visible", False))
+                deferred += int(row.get("retry_deferred", False))
+                methods[row.get("tag_method", "unknown")] += 1
                 if row["pose_count"] == last_pose:
                     row.pop("inference_ms", None)
                 last_pose = row["pose_count"]
@@ -66,6 +77,9 @@ def summarize(path):
                 if key.endswith(("_ms", "_kb", "_c")) and value is not None:
                     samples.setdefault(key, array("d")).append(value)
     print("Verified observations", verified, "missing benchmark ticks", lost)
+    if first is not None and last > first:
+        print("Tracking FPS", round((frames-1)/(last-first), 2), "tag visible", visible, "of", frames)
+        print("Decodes", dict(methods), "deferred retries", deferred, "source gaps", missed)
     for key, data in samples.items():
         ordered = sorted(data)
         print(key, "n", len(data), "p50/p95/p99/max",
@@ -76,6 +90,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--pi-preset", choices=PI_PRESETS)
     parser.add_argument("--profile", choices=("pi-sensors", "pi-uart"), default="pi-sensors")
     parser.add_argument("--summary", action="store_true")
     args = parser.parse_args()
@@ -83,7 +98,7 @@ def main():
         return summarize(args.file)
     if not sys.platform.startswith("linux") or args.seconds < 1:
         parser.error("Collection requires Linux and a positive duration")
-    cfg = load_config(profile=args.profile)
+    cfg = load_config(profile=args.profile, pi_preset=args.pi_preset)
     runtime = SupervisorRuntime(dict(cfg, benchmark=True))
     with args.file.open("x", encoding="utf-8") as stream:
         runtime.start()

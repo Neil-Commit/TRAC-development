@@ -1,5 +1,6 @@
 from math import radians, tan
 from queue import Empty
+from time import monotonic
 from .base import Frame
 from ..geometry import bgra_to_bgr
 
@@ -8,6 +9,8 @@ from ..geometry import bgra_to_bgr
 CAMERAS = {
     "webots-default": (1280, 720, 1.4, 10),
     "imx708-standard": (1920, 1080, radians(66), 15),
+    "imx708-wide-480p": (640, 480, radians(102), 15),
+    "imx708-wide-540p": (960, 540, radians(102), 15),
     "imx708-wide-720p": (1280, 720, radians(102), 15),
     "imx708-wide-864p": (1536, 864, radians(102), 15),
     "imx708-wide-1080p": (1920, 1080, radians(102), 15),
@@ -64,8 +67,16 @@ class WebotsCamera:
             stamp, w, h, raw, *localization = self.frames.get(timeout=timeout_s)
         except Empty:
             return None
-        self.seq += 1
-        return Frame(decode_image(raw, w, h), self.seq, stamp, "webots", *localization)
+        received = None
+        if len(localization) == 4:
+            pose, session, self.seq, received = localization
+            localization = (pose, session)
+        else:
+            self.seq += 1
+        start = monotonic()
+        image = decode_image(raw, w, h)
+        return Frame(image, self.seq, stamp, "webots", *localization, received=received,
+                     decode_ms=(monotonic()-start)*1000)
 
     def close(self):
         pass

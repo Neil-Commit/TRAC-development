@@ -16,9 +16,9 @@ class Dashboard:
 
         self.runtime = runtime
         self.window = root = tk.Tk()
+        root.withdraw()
         root.title("TRAC Supervisor")
-        root.geometry("690x415")
-        root.minsize(690, 415)
+        wrap = round(470 * root.winfo_fpixels("1i") / 96)
         root.configure(bg="white")
         self.diagnostic = None
         self.diagnostics_enabled = tk.BooleanVar(root, False)
@@ -51,7 +51,7 @@ class Dashboard:
         for row, (name, label) in enumerate(status_rows):
             tk.Label(status, text=label, width=20, anchor="nw", bg="white").grid(row=row, column=0, sticky="nw")
             field = tk.Label(status, text="", height=2 if name == "reason" else 1, width=55,
-                             wraplength=470 if name == "reason" else 0,
+                             wraplength=wrap if name == "reason" else 0,
                              anchor="nw", justify="left", bg="white")
             field.grid(row=row, column=1, sticky="ew")
             self.fields[name] = field
@@ -60,8 +60,19 @@ class Dashboard:
         console_frame = tk.Frame(root, bg="white")
         console_frame.pack(fill="x", padx=16, pady=(3, 12))
         self.console = self.make_log(console_frame, height=9)
+        root.update_idletasks()
+        width, height = max(690, root.winfo_reqwidth()), max(415, root.winfo_reqheight())
+        root.minsize(width, height)
+        root.geometry(f"{width}x{height}")
+        root.deiconify()
         root.protocol("WM_DELETE_WINDOW", root.destroy)
-        root.after(50, self.pump)
+        self.timer = root.after(50, self.pump)
+        root.bind("<Destroy>", self.cancel_timer, add="+")
+
+    def cancel_timer(self, event):
+        if event.widget is self.window and self.timer:
+            self.window.after_cancel(self.timer)
+            self.timer = None
 
     @staticmethod
     def make_log(parent, height):
@@ -173,7 +184,7 @@ class Dashboard:
         self.set_fields(fields)
         if "lop" in self.fields:
             lop = decision.last_observed_position if decision else None
-            value = f"Tag {lop.tag_id} · X {lop.x_m:.2f} m · Y {lop.y_m:.2f} m" if lop else "No saved point"
+            value = f"Tag {lop.tag_id} · {lop.label()}" if lop else "No saved point"
             if self.last_values.get("lop") != value:
                 self.fields["lop"].configure(text=value)
                 self.last_values["lop"] = value
@@ -200,7 +211,7 @@ class Dashboard:
             if now - self.last_diagnostics >= .5:
                 self.update_diagnostics(snapshot, now)
                 self.last_diagnostics = now
-        self.window.after(100, self.pump)
+        self.timer = self.window.after(100, self.pump)
 
     def toggle_diagnostics(self):
         if self.diagnostics_enabled.get():
@@ -325,11 +336,14 @@ class Dashboard:
         if snapshot is not None:
             decision, health, samples, intent, response, rates, emergency, drops = snapshot
             data = dict(decision=decision, workers=health,
+                        timing=getattr(self.runtime, "timing", None),
                         event_age_s={name: round(now - event.timestamp_monotonic, 3)
                                      for name, event in samples.items()},
                         events=samples, intent=intent, response=response, wheel_targets=rates,
                         feedback=self.runtime.feedback, emergency=emergency, queue_replacements=drops,
                         camera_error=getattr(self.runtime.output, "camera_error", ""))
+            if self.runtime.cfg.get("profile") == "webots":
+                data.update(cabinet=self.runtime.cfg["cabinet_geometry"], wheels=self.runtime.cfg["wheel_geometry"])
             self.replace_text(self.payloads, pformat(data, width=105, sort_dicts=False))
         if self.runtime.preview is not None:
             try:

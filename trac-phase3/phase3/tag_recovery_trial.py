@@ -126,12 +126,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("webots")
     parser.add_argument("--diagnostics", action="store_true")
+    parser.add_argument("--camera-load", action="store_true")
     parser.add_argument("--delay", choices=("wait", "first", "opposite", "return"))
     args = parser.parse_args()
     os.environ["TRAC_MOTION_TRACE"] = "1"
     voice = SpeechFixture()
     follow, stop = (voice.recognize(word) for word in ("follow", "stop"))
-    runtime = SupervisorRuntime(dict(load_config(profile="webots"), port=18878, preview=args.diagnostics), factory)
+    runtime = SupervisorRuntime(dict(load_config(profile="webots"), port=18878, preview=args.diagnostics,
+                                     benchmark=True), factory)
+    if args.camera_load:
+        from trac_phase3.cameras.webots import WebotsCamera
+        read = WebotsCamera.read_latest
+
+        def delayed_read(camera, timeout_s):
+            sleep(.09)
+            return read(camera, timeout_s)
+
+        WebotsCamera.read_latest = delayed_read
     if args.delay:
         delay_once(runtime.engine, args.delay)
     ui = None
@@ -165,6 +176,12 @@ def main():
             runtime.close()
             if process and process.wait(timeout=15):
                 raise AssertionError("Webots failed its disconnect check")
+            rows = [r for r in runtime.metrics if r.get("frame")]
+            if rows:
+                print("TIMING last", len(rows), "max_age_ms", round(max(r["capture_ms"] for r in rows)),
+                      "skipped", sum(r["missed"] for r in rows), "max_gap_ms", round(runtime.max_gap*1000))
+            if args.camera_load:
+                WebotsCamera.read_latest = read
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Control telemetry remains live while the separate camera socket is delayed."""
+import os
 import socket
 from secrets import randbits
 from queue import Empty
@@ -60,6 +61,9 @@ class ControlLink:
                         if extra and extra[0] in ("png", "bgra"):
                             magic = b"CAM4" if fb.position_xy is not None else b"CAM3"
                         conn.settimeout(.5)
+                        if seq % 30 == 0:
+                            motion_trace("camera send", frame=seq, captured=stamp, bytes=len(image),
+                                         queue_ms=(monotonic()-stamp)*1000)
                         conn.sendall(pack_frame(seq,stamp,w,h,fov,len(image),fb,magic))
                         conn.sendall(image)
                         ack = receive(conn,CAMERA_ACK.size,monotonic()+.75)
@@ -71,6 +75,7 @@ class ControlLink:
 
     def run(self):
         camera_started = False
+        period = .025 if os.environ.get("TRAC_PI_ODOMETRY_TRIAL") == "1" else .05
         while not self.done.is_set():
             try:
                 self.session = randbits(32) or 1
@@ -110,7 +115,7 @@ class ControlLink:
                         if not camera_started:
                             Thread(target=self.camera_run,daemon=True,name="camera-link").start()
                             camera_started = True
-                        self.done.wait(max(0.,started+.05-monotonic()))
+                        self.done.wait(max(0.,started+period-monotonic()))
             except Exception as exc:
                 self.output = (0.,ZERO,HOLD)
                 self.connected = False

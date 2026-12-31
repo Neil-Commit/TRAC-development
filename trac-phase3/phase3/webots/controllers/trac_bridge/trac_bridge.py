@@ -18,6 +18,7 @@ from trac_phase3.motion_trace import motion_trace
 from drawers import Drawers
 from mechanic import Mechanic
 from control_link import ControlLink
+from trac_phase3.geometry import ramp_wheels, validate_geometry
 
 
 class Link:
@@ -97,6 +98,12 @@ def main() -> None:
         motor.setVelocity(0.)
     motion_trace("motor setup", names=[motor.getName() for motor in motors], mode="velocity")
     cfg = json.loads((ROOT / "config/supervisor.json").read_text(encoding="utf-8"))
+    validate_geometry(cfg)
+    body = cfg["cabinet_geometry"]
+    forward = body["camera_forward_m"]
+    height = body["camera_height_m"]
+    increment = body["wheel_acceleration_rad_s2"] * step / 1000
+    applied = ZERO
     if cfg["host"] != "127.0.0.1":
         raise ValueError("Local supervisor required")
     drawers = Drawers(robot, cfg["compartments"])
@@ -111,6 +118,13 @@ def main() -> None:
         if cfg["camera_profile"] == "imx708-wide-native" and "TRAC_RGB_EVAL_DIR" not in os.environ:
             raise ValueError("Native resolution is for offline Webots captures only")
         mount = robot.getFromDef("MOUNT")
+        if drawers.supported:
+            for node in (mount, robot.getFromDef("CAMERA_BOARD")):
+                xyz = node.getField("translation").getSFVec3f()
+                if math.dist(xyz, (forward, 0., height)) > 1e-6:
+                    raise ValueError("Cabinet camera mount differs from supervisor geometry")
+            if any(motor.getMaxVelocity() != cfg["wheel_geometry"]["max_wheel_rps"] for motor in motors):
+                raise ValueError("Cabinet motor speed limit differs from supervisor geometry")
         camera = robot.getDevice("camera")
         if cfg["camera_profile"] != "webots-default":
             # R2025a keeps the original render buffer when editing width/height.
@@ -120,7 +134,7 @@ def main() -> None:
                 old.remove()
                 robot.step(step)
             robot.getSelf().getField("children").importMFNodeFromString(-1,
-                'DEF TRAC_MOCK Camera { translation 0.28 0 1 name "imx708" '
+                f'DEF TRAC_MOCK Camera {{ translation {forward} 0 {height} name "imx708" '
                 f'width {cfg["camera_width"]} height {cfg["camera_height"]} '
                 f'fieldOfView {cfg["camera_fov_rad"]} near 0.05 far 10 }}')
             if robot.step(step) == -1:
@@ -163,11 +177,11 @@ def main() -> None:
         camera_tick = 0
         transitions = []
         if trial:
-            height = float(os.environ.get("TRAC_TRIAL_HEIGHT", "1"))
-            mount.getField("translation").setSFVec3f([.28, 0., height])
+            height = float(os.environ.get("TRAC_TRIAL_HEIGHT", height))
+            mount.getField("translation").setSFVec3f([forward, 0., height])
             board = robot.getFromDef("CAMERA_BOARD")
             if board:
-                board.getField("translation").setSFVec3f([.28, 0., height])
+                board.getField("translation").setSFVec3f([forward, 0., height])
         started = monotonic()
         last_moving = None
         last_applied_motion = None
@@ -223,6 +237,7 @@ def main() -> None:
             rates, command = link.command(monotonic())
             if not drawers.step(feedback, command, step / 1000):
                 rates = ZERO
+            applied = rates = ramp_wheels(applied, rates, increment)
             for motor, rate in zip(motors, rates):
                 motor.setVelocity(rate)
             if capture and corner_truth is not None:

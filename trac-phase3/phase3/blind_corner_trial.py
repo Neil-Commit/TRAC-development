@@ -1,5 +1,6 @@
 """Verify LOP waiting and rotation-only recovery at mirrored rendered blind corners."""
 import argparse
+from dataclasses import replace
 from math import degrees, hypot, pi, remainder
 import os
 from pathlib import Path
@@ -10,6 +11,35 @@ from time import monotonic, sleep
 
 from drive_trial import ROOT, SupervisorRuntime, factory, load_config
 from speech_fixture import SpeechFixture
+from trac_phase3.arbiter import DecisionEngine
+from trac_phase3.contracts import ActuatorFeedback
+from trac_phase3.localization.base import LocalizationSample
+
+
+def sample_odometry(feedback, previous):
+    session, stamp = feedback.bridge_session, feedback.timestamp
+    if previous is not None and previous.session == session and previous.timestamp == stamp:
+        return previous
+    return LocalizationSample(stamp, session, round(stamp*1e6), *feedback.position_xy, feedback.yaw_rad)
+
+
+class PiTrialEngine(DecisionEngine):
+    """Translate measured Webots chassis feedback for the output-disabled Pi policy."""
+
+    measured = None
+
+    def decide(self, events, health, faults, connected, now, feedback):
+        if feedback and feedback.position_xy is not None and feedback.yaw_rad is not None:
+            session = feedback.bridge_session
+            self.measured = sample_odometry(feedback, self.measured)
+            feedback = ActuatorFeedback(feedback.timestamp, session, 0, True, False,
+                                        fault=feedback.fault, localization=self.measured)
+            events = [replace(e, payload=replace(e.payload, capture_pose=None, bridge_session=0))
+                      if e.source == "tracking" and getattr(e.payload, "bridge_session", None) == session
+                      else e for e in events]
+        else:
+            feedback = None
+        return super().decide(events, health, faults, connected, now, feedback)
 
 
 def exercise(runtime, set_scene, truth, side, follow):
@@ -23,7 +53,8 @@ def exercise(runtime, set_scene, truth, side, follow):
         raise AssertionError(f"{side} {description}: {runtime.snapshot}")
 
     sign = 1 if side == "left" else -1
-    wait("verified before FOLLOW", lambda s: s[0].blocking_sources == ("stop",), 18)
+    wait("verified before FOLLOW", lambda s: s[0].blocking_sources == ("stop",)
+         and monotonic() > runtime.engine.state.rearm_after, 18)
     runtime.workers["voice"].emit(follow)
     wait("verified LOP and following", lambda s: s[0].last_observed_position is not None and s[0].forward_mps > .1)
     set_scene(f"blind_walk_{side}")
@@ -83,6 +114,9 @@ def exercise(runtime, set_scene, truth, side, follow):
             if len(row := line.split()) == 5]
     frame_stamp, tag_x, tag_y, *_ = min(rows, key=lambda row: abs(row[0] - lop.captured))
     error = hypot(lop.x_m - tag_x, lop.y_m - tag_y)
+    print("QUALITY corner", "PASS" if error <= .10 and body_travel <= .03 else "FAIL",
+          "lop_m", round(error,4), "drift_m", round(body_travel,4),
+          "heading_deg", round(heading_error,3), flush=True)
     assert abs(frame_stamp - lop.captured) < .001 and error < .25, (lop, tag_x, tag_y, error)
     wait_rows = [row for row in rows if deadline - 2.7 <= row[0] < deadline]
     assert len(wait_rows) > 15 and all(left == right == 0. for _, _, _, left, right in wait_rows)
@@ -101,8 +135,19 @@ def exercise(runtime, set_scene, truth, side, follow):
           f"{heading_error:.2f}° error after return, {body_travel:.3f} m chassis drift, no forward command", flush=True)
 
 
-def run(webots, side, port, follow):
-    runtime = SupervisorRuntime(dict(load_config(profile="webots"), port=port, preview=False), factory)
+def run(webots, side, port, follow, pi_preset=None):
+    if pi_preset:
+        from pi_replay_trial import PRESETS
+        os.environ["TRAC_CAMERA_PROFILE"] = PRESETS[pi_preset]
+        pi_cfg = load_config(profile="pi-sensors", pi_preset=pi_preset)
+        pi_cfg["tag_recovery"]["camera_forward_m"] = pi_cfg["cabinet_geometry"]["camera_forward_m"]
+    cfg = dict(load_config(profile="webots"), port=port, preview=False)
+    if pi_preset:
+        cfg["pose_settings"] = pi_cfg["pose_settings"]
+        cfg["pi_trial"] = True
+    runtime = SupervisorRuntime(cfg, factory)
+    if pi_preset:
+        runtime.engine = PiTrialEngine(pi_cfg, runtime.engine.limits)
     with TemporaryDirectory() as temp:
         scene = Path(temp) / "scene.txt"
 
@@ -111,6 +156,7 @@ def run(webots, side, port, follow):
 
         set_scene(f"blind_ready_{side}")
         env = dict(os.environ, TRAC_DRIVE_TRIAL="1", TRAC_TRIAL_PORT=str(port), TRAC_CABINET_TRIAL="1",
+                   TRAC_PI_ODOMETRY_TRIAL="1" if pi_preset else "0",
                    TRAC_MECHANIC_TRIAL_FILE=str(scene), TRAC_RENDER_TRIAL="0")
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
         runtime.start()
@@ -130,12 +176,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("webots")
     parser.add_argument("--side", choices=("left", "right", "both"), default="both")
+    parser.add_argument("--pi-preset", choices=("economy", "balanced", "detail"))
     args = parser.parse_args()
     os.environ["TRAC_MOTION_TRACE"] = "1"
     follow = SpeechFixture(("follow",)).recognize("follow")
     for side in ("left", "right"):
         if args.side in (side, "both"):
-            run(args.webots, side, 18882 if side == "left" else 18884, follow)
+            run(args.webots, side, 18882 if side == "left" else 18884, follow, args.pi_preset)
 
 
 if __name__ == "__main__":

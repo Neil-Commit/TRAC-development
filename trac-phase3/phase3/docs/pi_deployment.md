@@ -49,14 +49,45 @@ python run.py --profile pi-sensors --headless --telemetry
 
 Collect 18 well-lit views at varied angles and distances, including corners and edges. The tool rejects an existing output file, invalid calibration or RMS over 1.5 pixels. The tracker checks image dimensions and matching lens position. Use a fresh calibration path in both profiles for every crop, camera, focus or resolution change. Recheck known distances independently. The Pi adapter cannot detect a physical camera swap or an unrecorded crop change.
 
-Compare the 640 by 480 profile to 960 by 540 and 1280 by 720 if the tag is too small. Start with 5 pose submissions per second, a maximum side of 480 pixels and two people. Keep the 0.5 second pose age limit. Test at 0.8, 1.0, 1.3, 1.5 and 2 metres with different camera heights and a second person. The laptop observation near one metre has not been validated on the Wide camera.
+## Stage 1.2.1 tracking and recovery
+
+Use the same `--pi-preset` for calibration, checks, service and benchmarks. Start with economy. Compare the next size if the marker is small or flickers. Each preset has a separate calibration file. Keep the camera and pose settings together in `config/pi-tracking.json`.
+
+| Preset | Camera at 15 fps | Pose long side | Fastest pose interval | Recovery side | Retry padding step |
+| --- | --- | --- | --- | --- | --- |
+| economy | 640 × 480 | 384 px | 250 ms | 480 px | 1.0% |
+| balanced | 960 × 540 | 480 px | 200 ms | 384 px | 1.1% |
+| detail | 1280 × 720 | 480 px | 200 ms | 384 px | 1.1% |
+
+The JSON arrays use the order above with separate width and height, seconds for intervals and fractions for padding. After two empty pose submissions, scheduled frames try brighter and darker inputs. A single detection retains the successful gain. Tag loss, ambiguity, identity changes, multiple people and gaps over 500 ms clear the retry history. The full view stays intact and the confidence checks stay fixed. Economy also retries a small missing marker at twice the scale and restores the original pixel coordinates before estimating distance.
+
+The Pi tracking process limits OpenCV to one thread. MediaPipe and Vosk have their own workers. Measure actual throughput on the board. The tracker prioritizes AprilTag processing, defers extra detection attempts under load and adapts pose inference to the target state. Keep the two-person check and 0.5 s pose age limit. Test at 0.8, 1.0, 1.3, 1.5 and 2 metres with different camera heights, sharp turns and a second person. Pose reliability near one metre remains unverified on the physical Wide camera.
+
+1. Arm FOLLOW on a stable target. A fresh assigned tag can guide limited centering during a brief loss of pose. Forward requests require valid association.
+2. Losing the tag stops translation. Check the recorded camera-relative range and bearing, then observe the three-second wait. A brief unverified sighting during the wait keeps both wheels stopped and preserves the deadline. A verified return can end the wait early. The current sensor and UART profiles have no chassis odometry. When the wait expires without a target, the supervisor holds and requires a new FOLLOW after verification.
+3. The simulated feedback trial supplies measured position and yaw, plus a known camera offset. Only with these inputs can the supervisor calculate a world position and request a bounded in-place search, 40° each side and back to the original heading. STOP, faults and invalid feedback take priority. There is no drive to the last observation.
+4. Leave `camera_forward_m` unset on the Pi until the mount is measured and a synchronized odometry source exists. UART v1 supplies no localization. Physical output remains disabled.
+
+Run these optional desktop checks from the Phase 3 directory with the path to the Webots executable. Replay feeds rendered images into the Pi worker. The corner trial uses virtual wheels and simulated chassis feedback. Repeat with each preset.
+
+~~~sh
+python pi_replay_trial.py "<webots-executable>" --pi-preset economy --rounds 2
+python blind_corner_trial.py "<webots-executable>" --pi-preset balanced --side both
+python tag_recovery_trial.py "<webots-executable>" --camera-load --diagnostics
+~~~
+
+Replay reports functional checks and tracking quality separately. Add `--require-quality` to fail the command when any round misses a target. Straight scenes require 95% tag visibility and 90% stable frames. Turns require stability on 75% of visible frames. The hidden scene permits zero detections. Check acquisition delay and gaps even on passing runs.
+
+The Pi corner trial requests measured chassis feedback every 25 ms. Ordinary Webots uses 50 ms. The supervisor interpolates same-session readings bracketing capture within 50 ms on each side, otherwise it uses the closest reading within 50 ms. A late sample can complete the last verified observation at loss. An unsynchronized observation cannot authorize a scan. Corner quality targets are at most 10 cm position error and 3 cm drift. Review the measured return error and the zero-wheel wait separately.
+
+The timing diagnostics distinguish source sequence gaps, transport, decode, queueing and processing. The load trial adds a controlled delay to camera delivery. A skipped frame can result from replacing an old image with a newer one. Use capture age and pose age to evaluate freshness.
 
 ## Profile on the 4 GB board
 
 Run each trial with a new log file. Use the benchmark in place of the ordinary supervisor so only one program opens the devices.
 
 ~~~sh
-python benchmark_pi.py sensors.jsonl --seconds 600
+python benchmark_pi.py sensors.jsonl --pi-preset economy --seconds 600
 python benchmark_pi.py sustained.jsonl --seconds 3600
 python benchmark_pi.py sustained.jsonl --summary
 python benchmark_pi.py uart.jsonl --profile pi-uart --seconds 600

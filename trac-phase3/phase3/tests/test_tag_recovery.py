@@ -149,7 +149,7 @@ def test_wait_freezes_lop_through_a_tag_glimpse_and_uses_current_heading():
     initial = lost(engine, 10.2)
     assert initial.recovery == "search_wait" and initial.scan_not_before == 13.2
     glimpse = step(engine, 11., center_error=-.5, angle_deg=-50., person_verified=False, valid=False)
-    assert glimpse.recovery == "centering" and glimpse.forward_mps == 0
+    assert glimpse.recovery == "search_wait" and glimpse.forward_mps == glimpse.turn_rps == 0
     assert glimpse.last_observed_position == initial.last_observed_position
     assert lost(engine, 13.19).recovery == "search_wait"
     d = lost(engine, 13.2, yaw=-.7)

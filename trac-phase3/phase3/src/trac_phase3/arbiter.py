@@ -4,7 +4,7 @@ from .compartment_controller import CompartmentController, DisabledAccess
 from .contracts import ActuatorFeedback, DrawerFeedback, HOLD, Intent, SupervisorDecision, VoiceIntent, WorkerHealth, State
 from .command_state import CommandState
 from .safety_policy import tracking_blocks, unhealthy
-from .tag_recovery import TagRecovery, TRACKING_LIMIT_S
+from .tag_recovery import PiRecovery, TagRecovery, TRACKING_LIMIT_S, RECOVERY_EXPIRY_S
 
 
 class DecisionEngine:
@@ -18,7 +18,9 @@ class DecisionEngine:
         self.samples, self.generations = {}, {}
         self.counter = 0
         self.was_ready = False
-        self.tag_recovery = TagRecovery(cfg["tag_recovery"]) if cfg.get("tag_recovery") else None
+        self.pi = cfg.get("profile") in ("pi-sensors", "pi-uart")
+        recovery = PiRecovery if self.pi else TagRecovery
+        self.tag_recovery = recovery(cfg["tag_recovery"]) if cfg.get("tag_recovery") else None
 
     def reset(self, now: float) -> None:
         self.samples.clear()
@@ -68,6 +70,13 @@ class DecisionEngine:
                 deadlines.append(sample.timestamp_monotonic + ttl)
         was_accessing = bool(self.drawers.compartment)
         issue = self.drawers.observe(feedback, now)
+        recovery = self.tag_recovery
+        if self.pi and recovery and not issue:
+            try:
+                recovery.observe(feedback, now)
+            except ValueError as error:
+                blocks.append(("localization", str(error)))
+                recovery.reset()
         if issue:
             blocks.append(("drawers", issue))
         else:
@@ -95,6 +104,19 @@ class DecisionEngine:
         if t:
             tracking_issues = list(tracking_blocks(t.payload, self.cfg["tag_id"], now,
                                                    allow_pose_search=self.cfg.get("allow_pose_search", True)))
+            if self.pi and recovery:
+                p, stamp = t.payload, t.timestamp_monotonic
+                if now - stamp >= TRACKING_LIMIT_S:
+                    tracking_issues.append(("tracking", "Waiting for fresh tracking"))
+                eligible = recovery.eligible(p, stamp, now, self.cfg["tag_id"])
+                if not eligible:
+                    tracking_issues.append(("tracking", "Invalid or ambiguous Pi target"))
+                if p.tag_visible and not p.stable_tag_pose:
+                    tracking_issues.append(("association", "Waiting for stable tag and pose"))
+                recovery.pending = (bool(tracking_issues) and ready and (s.follow or recovery.pending)
+                                    and not recovery.exhausted and recovery.last_observed_position is not None
+                                    and eligible)
+                deadlines.append(stamp + TRACKING_LIMIT_S)
             if self.cfg.get("strict_rearm") and any(k != "navigation" for k, _ in tracking_issues):
                 s.disarm(now, tracking_issues[0][1] or "tracking uncertain")
             blocks.extend(tracking_issues)
@@ -129,11 +151,18 @@ class DecisionEngine:
         action = drawers.authorize(ready, conflict)
         status = tuple(drawers.status())
         compartment = drawers.compartment
-        recovery = self.tag_recovery
+        if self.pi and recovery:
+            if not ready or obstacle_stop or any(e.payload.intent not in (Intent.FOLLOW, Intent.QUERY_STATUS) for e in voice):
+                recovery.pending = False
+                if recovery.exhausted:
+                    recovery.reset()
+            if recovery.pending:
+                s.disarm(now, "Rotation only; new FOLLOW required")
+        turning = self.pi and recovery and recovery.pending
         if recovery:
-            if not s.follow and recovery.scan_not_before is None:
+            if not s.follow and not turning and recovery.scan_not_before is None:
                 recovery.reset()
-            elif not s.follow or not ready or obstacle_stop or compartment or action != HOLD or t is None:
+            elif not (s.follow or turning) or not ready or obstacle_stop or compartment or action != HOLD or t is None:
                 if s.emergency:
                     cause = "EMERGENCY_STOP"
                 elif any(e.payload.intent in (Intent.STOP, Intent.CANCEL) for e in voice):
@@ -146,20 +175,27 @@ class DecisionEngine:
                     cause = "OBSTACLE_STOP"
                 elif compartment or action != HOLD:
                     cause = "COMPARTMENT_ACTIVE"
-                elif t is None or now - t.timestamp_monotonic >= self.cfg["tracking_ttl_s"]:
+                elif t is None or now - t.timestamp_monotonic >= (RECOVERY_EXPIRY_S if self.pi else self.cfg["tracking_ttl_s"]):
                     cause = "TRACKING_EXPIRED"
                 elif t.payload.bridge_session != getattr(feedback, "bridge_session", 0):
                     cause = "SESSION_CHANGED"
+                elif self.pi and ready and not tracking_issues and t.payload.stable_tag_pose:
+                    cause = "TARGET_REACQUIRED_NEW_FOLLOW_REQUIRED"
                 else:
                     cause = "INPUT_UNAVAILABLE"
                 recovery.interrupt(cause)
             else:
                 p = t.payload
                 verified = not tracking_issues and p.stable_tag_pose
-                result = self.tag_recovery.update(p, t.timestamp_monotonic, verified,
-                                                  feedback, now, self.cfg["tag_id"])
+                location = feedback
+                if not self.pi:
+                    from .localization.webots import chassis
+                    location = chassis(feedback)
+                result = recovery.update(p, t.timestamp_monotonic, verified, location, now, self.cfg["tag_id"])
                 if result is not None:
                     mode, turn, reason, expiry = result
+                    if self.pi and (recovery.exhausted or mode == "search_hold" and not recovery.scan_not_before):
+                        recovery.pending = False
                     if turn:
                         expiry = min(drawer_deadline, expiry, t.timestamp_monotonic + TRACKING_LIMIT_S)
                     return SupervisorDecision(self.counter, bool(turn), 0., turn, reason, (), "", expiry,
@@ -170,9 +206,13 @@ class DecisionEngine:
         if compartment:
             blocks.append(("compartment", f"{compartment} drawer interlock"))
         if blocks:
-            return SupervisorDecision(self.counter, False, 0., 0., blocks[0][1],
+            holding = (self.pi and recovery and recovery.outcome in ("held", "complete")
+                       and ready and t and not t.payload.tag_visible and eligible
+                       and now - stamp < TRACKING_LIMIT_S)
+            return SupervisorDecision(self.counter, False, 0., 0., recovery.hold_reason if holding else blocks[0][1],
                                       tuple(dict.fromkeys(k for k, _ in blocks)), compartment,
                                       drawer_deadline if action != HOLD else now + .30, action, status,
+                                      recovery="search_hold" if holding else "",
                                       last_observed_position=(self.tag_recovery.last_observed_position
                                                               if self.tag_recovery else None),
                                       recovery_progress=self.tag_recovery.progress(now) if self.tag_recovery else None)

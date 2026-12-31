@@ -45,7 +45,7 @@ class PiCamera(LatestCamera):
             image = req.make_array("main")
             if image.shape != (self.size[1], self.size[0], 3) or image.dtype.name != "uint8":
                 raise RuntimeError("Unexpected camera format")
-            return Frame(image.copy(), seq, stamp, self.calibration)
+            return Frame(image.copy(), seq, stamp, self.calibration, received=time.monotonic())
         finally:
             req.release()
 

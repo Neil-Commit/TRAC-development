@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
+from .localization.base import LocalizationSample
 
 VERSION = 1
 MAX_V, MAX_W = 0.5, 1.0
@@ -74,6 +75,7 @@ class ActuatorFeedback:
     emergency: bool = False
     ir_blocked: bool | None = None
     sensors: tuple[CompartmentSensor, ...] = ()
+    localization: LocalizationSample | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,19 @@ class TrackingObservation:
     stable_tag_pose: bool = False
     capture_pose: tuple[float, float, float] | None = None
     bridge_session: int = 0
+    tag_method: str = ""
+    tag_ms: float = 0.
+    retry_deferred: bool = False
+    frame_gap: int = 0
+    interval_ms: float = 0.
+    delivery_ms: float | None = None
+    queue_ms: float | None = None
+    decode_ms: float = 0.
+    published: float | None = None
+    pose_frame: int | None = None
+    pose_capture: float | None = None
+    pose_submitted: float | None = None
+    pose_ready: float | None = None
 
 
 @dataclass(frozen=True)
@@ -167,10 +182,16 @@ class WorkerEvent:
 class LastObservedPosition:
     tag_id: int
     captured: float
-    x_m: float
-    y_m: float
+    x_m: float | None
+    y_m: float | None
     range_m: float
     bearing_deg: float
+    confidence: float | None = None
+
+    def label(self):
+        if self.x_m is None:
+            return f"Camera {self.range_m:.2f} m · {self.bearing_deg:+.1f}°"
+        return f"X {self.x_m:.2f} m · Y {self.y_m:.2f} m"
 
 
 @dataclass(frozen=True)

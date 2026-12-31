@@ -33,7 +33,7 @@ def person_at(x):
     return PersonPose(points)
 
 
-def replacement_frames():
+def replacement_frames(*, loss_only=False):
     config = AppConfig()
     config = replace(config, human_pose=replace(config.human_pose, enabled=True))
     matrix = np.array([[800., 0., 640.], [0., 800., 360.], [0., 0., 1.]])
@@ -53,6 +53,16 @@ def replacement_frames():
         transform = cv2.getPerspectiveTransform(corners, pts.reshape(4, 2).astype(np.float32))
         image = cv2.warpPerspective(marker, transform, (1280, 720), borderValue=255)
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+
+    if loss_only:
+        try:
+            source.people = (person_at(780),)
+            image = scene(.35)
+            for i in range(1,7):
+                pipeline.process(image, i / 30)
+            return pipeline.process(np.full_like(image, 255), 7 / 30)
+        finally:
+            pipeline.close()
 
     # Six verified frames, three hidden frames, then the tag reappears on the second torso.
     first, second = scene(0.), scene(0.7)

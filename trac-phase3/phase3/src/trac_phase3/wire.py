@@ -5,7 +5,7 @@ from time import monotonic
 from .contracts import (bounded, number, COMPARTMENTS, DrawerAction, DrawerCommand,
                         DrawerFeedback, HOLD)
 from .compartment_controller import valid_command
-from .geometry import differential_wheel_speeds
+from .geometry import differential_wheel_speeds, model_geometry
 
 # CAM2 appends capability, stationary, fault, applied action ID and three extensions.
 FRAME = Struct("!4sQdHHdIBBBQddd")
@@ -21,7 +21,7 @@ CAMERA_ACK = Struct("!4sQ")
 CHANNEL = Struct("!4sQ")
 ACTIONS = (DrawerAction.HOLD, DrawerAction.OPEN, DrawerAction.CLOSE)
 NAMES = ("", *COMPARTMENTS)
-RADIUS, TRACK, LEASE = .10, .48, .30
+LEASE = .30
 ZERO = (0., 0.)
 
 
@@ -95,7 +95,7 @@ def decode_reply(packet, expected, now, travel=.27, allow_expired=False):
         raise ValueError("invalid drawer command or simultaneous wheel motion")
     if expiry <= now:
         return now, ZERO, HOLD, decision
-    return expiry, differential_wheel_speeds(v, w, RADIUS, TRACK), drawer, decision
+    return expiry, differential_wheel_speeds(v, w, **model_geometry()[0]), drawer, decision
 
 
 def pack_telemetry(seq, fb):
